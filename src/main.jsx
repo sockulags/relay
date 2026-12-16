@@ -22,6 +22,10 @@ import Flow from './Flow'
 import Panel, { HistoryView } from './Panel'
 import { seeds, normalizeAll, examples, defaultQuestion, simulate } from '../shared/engine.js'
 import './app.css'
+import './ai.css'
+import { AISettings } from './AI'
+import { BrainCircuit } from 'lucide-react'
+
 const server = import.meta.env.MODE !== 'sandbox'
 const localKey = 'relay-agents-v1'
 async function api(data) {
@@ -45,7 +49,7 @@ async function load() {
 }
 function aStarter(start) {
   const a = start.agents[0]
-  return a.id === 'incidentvakt' && a.teams
+  return a.provider === 'rules' && a.id === 'incidentvakt' && a.teams
     ? [simulate(a, { type: 'teams', text: defaultQuestion }, examples)]
     : []
 }
@@ -121,7 +125,9 @@ function App({ start }) {
   async function replace(agent) {
     await save(agents.map((x) => (x.id === agent.id ? agent : x)))
   }
-  function test(event) {
+  const [testing, setTesting] = useState(null)
+  async function test(event) {
+    if (testing) return
     try {
       const entry = simulate(a, event, pool)
       if (
@@ -137,6 +143,42 @@ function App({ start }) {
           items: [],
           trace: ['ServiceNow · incident läst', 'Oförändrad sedan föregående kontroll'],
         })
+      }
+      if (a.provider !== 'rules' && entry.state === 'ok') {
+        if (!server) {
+          Object.assign(entry, {
+            state: 'ignored',
+            action: 'none',
+            message:
+              'Webbdemon kör ingen modell. Exportera agenten under Anslutningar och importera den på din lokala Relay-server.',
+            trace: [
+              ...entry.trace.slice(0, -2),
+              'Reglerna matchar. Modellen och verktygen har inte körts.',
+            ],
+          })
+        } else {
+          const ctrl = new AbortController()
+          setTesting({ ctrl, id: a.id })
+          try {
+            const res = await fetch('./api/test', {
+              method: 'POST',
+              headers: { 'X-Relay': 'studio', 'Content-Type': 'application/json' },
+              signal: ctrl.signal,
+              body: JSON.stringify({ id: a.id, revision: doc.revision, event, pool }),
+            })
+            const out = await res.json()
+            if (!res.ok) throw Error(out.error || 'Servern svarar inte.')
+            Object.assign(entry, out)
+          } catch (e) {
+            if (ctrl.signal.aborted) {
+              N('Testet avbröts.')
+              return
+            }
+            throw e
+          } finally {
+            setTesting(null)
+          }
+        }
       }
       if (event.type === 'snow')
         C((v) => ({
@@ -268,7 +310,7 @@ function App({ start }) {
             <span className="saved">
               {!dirty && <Check size={18} />} {dirty ? 'Osparad' : pending ? 'Sparar…' : 'Sparad'}
             </span>
-            <button className="primary" onClick={testNow}>
+            <button className="primary" disabled={!!testing} onClick={testNow}>
               <Play size={20} />
               Testkör
             </button>
@@ -278,6 +320,7 @@ function App({ start }) {
           {[
             ['Flöde', Network],
             ['Inställningar', SlidersHorizontal],
+            ['AI och verktyg', BrainCircuit],
             ['Historik', Clock],
           ].map(([t, G]) => (
             <button
@@ -299,6 +342,24 @@ function App({ start }) {
         <div className="work">
           {tab === 'Flöde' ? (
             <Flow key={a.id} a={a} edit={edit} />
+          ) : tab === 'AI och verktyg' ? (
+            <AISettings
+              key={a.id}
+              a={a}
+              connections={connections}
+              server={server}
+              onDirty={Q}
+              onSave={async (next) => {
+                await replace(next)
+                Q(false)
+                T('Flöde')
+                N('Inställningarna har sparats.')
+              }}
+              cancel={() => {
+                T('Flöde')
+                Q(false)
+              }}
+            />
           ) : tab === 'Historik' ? (
             <HistoryView list={runs.filter((r) => r.agent === a.id)} />
           ) : (
@@ -344,6 +405,8 @@ function App({ start }) {
               key={a.id}
               a={a}
               history={testHistory}
+              testing={testing}
+              server={server}
               run={(event) => (dirty ? N('Spara ändringarna först.') : test(event))}
               pool={pool}
               source={source}
@@ -365,7 +428,8 @@ function App({ start }) {
               create={async (next) => {
                 await save([...agents, next])
                 choose(next.id)
-                edit('name')
+                if (next.provider === 'rules') edit('name')
+                else T('AI och verktyg')
                 M('')
                 S(next.teams ? 'teams' : 'snow')
               }}

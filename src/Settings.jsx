@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { Save, X, Download, Upload, Trash, Plus } from 'lucide-react'
 import { Badge, Teams, Now } from './icons'
+import { ProviderSelect, ProviderStatus } from './AI'
+import { defaultInstructions } from '../shared/agents.js'
 import { starter, validate } from '../shared/engine'
 export function Settings({ a, onSave, section, cancel, live, remove, onDirty }) {
   const [d, D] = useState(a)
@@ -75,7 +77,7 @@ export function Settings({ a, onSave, section, cancel, live, remove, onDirty }) 
             onChange={(e) => set('description', e.target.value)}
           />
         </label>
-        <p>Beskrivningen visas i flödet. Regler och svarsmall styr vad agenten gör.</p>
+        <p>Beskrivningen visas i flödet. Under AI och verktyg väljer du hur agenten svarar.</p>
         <h2 id="source">Händelser</h2>
         {check(
           'teams',
@@ -144,26 +146,38 @@ export function Settings({ a, onSave, section, cancel, live, remove, onDirty }) 
         <h2 id="action">Åtgärder</h2>
         {d.teams && check('reply', 'Svara i samma Teams-tråd')}
         {d.snow && check('notify', 'Avisera Teams-kanalen vid ändringar')}
-        <label>
-          Svarsmall
-          <textarea
-            value={d.template}
-            rows="4"
-            maxLength="800"
-            onChange={(e) => set('template', e.target.value)}
-            placeholder="Tomt ger ett standardsvar med antalet incidenter."
-          />
-        </label>
-        <p>
-          Infoga ett fält i slutet av mallen. Upp till fem matchande incidenter bifogas automatiskt.
-        </p>
-        <div className="tags">
-          {['agent', 'fråga', 'antal', 'källa', 'id', 'rubrik', 'grupp', 'prioritet'].map((k) => (
-            <button type="button" key={k} onClick={() => set('template', d.template + '{' + k + '}')}>
-              {'{' + k + '}'}
-            </button>
-          ))}
-        </div>
+        {d.provider === 'rules' ? (
+          <>
+            {' '}
+            <label>
+              Svarsmall
+              <textarea
+                value={d.template}
+                rows="4"
+                maxLength="800"
+                onChange={(e) => set('template', e.target.value)}
+                placeholder="Tomt ger ett standardsvar med antalet incidenter."
+              />
+            </label>
+            <p>
+              Infoga ett fält i slutet av mallen. Upp till fem matchande incidenter bifogas
+              automatiskt.
+            </p>
+            <div className="tags">
+              {['agent', 'fråga', 'antal', 'källa', 'id', 'rubrik', 'grupp', 'prioritet'].map((k) => (
+                <button
+                  type="button"
+                  key={k}
+                  onClick={() => set('template', d.template + '{' + k + '}')}
+                >
+                  {'{' + k + '}'}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p>Modellen skriver svaren enligt instruktionerna under AI och verktyg.</p>
+        )}
         <p>
           Agent-id för servern · <code>{d.id}</code>
         </p>
@@ -215,6 +229,7 @@ export function Overlay({ title, children, close }) {
   )
 }
 export function NewAgent({ create }) {
+  const [provider, selectProvider] = useState('rules')
   const [name, N] = useState(''),
     [mode, M] = useState('both'),
     [error, E] = useState('')
@@ -224,6 +239,8 @@ export function NewAgent({ create }) {
         e.preventDefault()
         const data = {
           ...starter,
+          provider,
+          instructions: provider === 'rules' ? '' : defaultInstructions,
           name,
           id: crypto.randomUUID(),
           teams: mode !== 'snow',
@@ -258,6 +275,7 @@ export function NewAgent({ create }) {
           <option value="snow">Bevakning av ServiceNow</option>
         </select>
       </label>
+      <ProviderSelect value={provider} change={selectProvider} />
       <p>Agenten skapas pausad. Ställ in reglerna och slå sedan på agenten för att testa.</p>
       {error && <p role="alert">{error}</p>}
       <button className="primary">
@@ -283,8 +301,8 @@ export function Connections({ connections, agents, load, server }) {
     <>
       {connections.practice && (
         <div className="notice">
-          Övningsläge · varje minut motsvarar två sekunder. Servern läser incidenter.json. Inga
-          externa anrop.
+          Övningsläge · varje minut motsvarar två sekunder. Teams och ServiceNow är simulerade.
+          Modeller körs på riktigt när du väljer AI.
         </div>
       )}
       <p>
@@ -313,11 +331,10 @@ export function Connections({ connections, agents, load, server }) {
           : ''}{' '}
         {connections.lastError}
       </p>
-      <p>Motorn använder regler och svarsmallar. Inga uppgifter skickas till en språkmodell.</p>
+      <ProviderStatus connections={connections} server={server} />
       <h3>Flytta dina agenter</h3>
       <p>
-        Exporten innehåller inställningar och mallar. Inga körningar eller inloggningsuppgifter följer
-        med.
+        Exporten innehåller instruktioner, egna uppslagstabeller och mallar. Hantera filen som privat.
       </p>
       <div className="tools">
         <button onClick={download}>
@@ -335,7 +352,7 @@ export function Connections({ connections, agents, load, server }) {
               e.target.value = ''
               if (!f) return
               try {
-                if (f.size > 200000) throw Error('Filen är för stor.')
+                if (f.size > 2000000) throw Error('Filen är för stor.')
                 await load(JSON.parse(await f.text()))
               } catch (err) {
                 E(err instanceof SyntaxError ? 'Välj en JSON-fil från Relay.' : err.message)

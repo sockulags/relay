@@ -1,3 +1,4 @@
+import { providerName } from '../shared/agents.js'
 import React, { useState, useRef, useLayoutEffect } from 'react'
 import { Pencil, CornerUpLeft, Plus, Minus, Maximize, History, Send } from 'lucide-react'
 import { Badge, Teams, Now } from './icons'
@@ -91,7 +92,11 @@ export default function Flow({ a, edit }) {
           </div>
           <div>
             <b>{a.name}</b>
-            <span>{a.description || 'Öppna inställningarna för att beskriva uppgiften.'}</span>
+            <span>
+              {a.provider !== 'rules'
+                ? providerName(a.provider) + ' · ' + (a.tools.length + a.mcp.length) + ' verktyg'
+                : a.description || 'Öppna inställningarna för att beskriva uppgiften.'}
+            </span>
           </div>
           <Pencil size={20} />
           <i />

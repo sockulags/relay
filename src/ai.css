@@ -1,0 +1,149 @@
+.aiForm h3,
+.modal h3 {
+  margin: 26px 0 8px;
+  letter-spacing: -0.03em;
+}
+.providerInfo,
+.lookup {
+  border-radius: 12px;
+  padding: 17px 18px;
+  background: #f7f8ff;
+  border: 1px solid #e3e5f6;
+  margin: 18px 0;
+}
+.providerInfo > div,
+.providerRow,
+.toolTitle,
+.tryTool {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+.providerInfo span,
+.providerRow span {
+  margin-left: auto;
+  font-size: 12px;
+  color: #41478d;
+  font-weight: 600;
+}
+.providerInfo p {
+  margin: 8px 0 10px;
+}
+.providerRow {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.providerRow code {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 3px;
+}
+.lookup {
+  background: #fcfcfe;
+}
+.toolTitle button {
+  margin-left: auto;
+  padding: 6px;
+}
+.tryTool input {
+  border: 1px solid #c9cfe0;
+  min-width: 0;
+  flex: 1;
+  padding: 9px 10px;
+  background: white;
+  border-radius: 8px;
+}
+.tryTool button,
+.secondary {
+  flex: none;
+  padding: 9px 13px;
+  border: 1px solid #cecff9;
+  color: var(--blue);
+  font-size: 14px;
+  border-radius: 8px;
+  font-weight: 580;
+  background: white;
+}
+.tryTool button:hover,
+.secondary:hover {
+  background: #eeeefe;
+}
+.lookup output {
+  display: block;
+  font-weight: 560;
+  font-size: 14px;
+  margin-top: 10px;
+  color: #32327d;
+}
+.rows {
+  font-family: monospace;
+}
+.check small {
+  display: block;
+  margin: 4px 0;
+  line-height: 1.4;
+}
+.check input {
+  flex: none;
+}
+.optional {
+  color: var(--muted);
+  font-weight: 420;
+}
+.aiStatus {
+  padding: 10px 12px;
+  color: #3f4381;
+  font-size: 13px;
+  background: #f4f4ff;
+  border-radius: 9px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  line-height: 1.4;
+}
+.aiStatus button {
+  color: var(--blue);
+  font-weight: 600;
+  white-space: nowrap;
+  min-height: 26px;
+}
+.aiStatus svg {
+  animation: spin 1.6s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (max-width: 900px) {
+  .tabs button {
+    padding: 0 12px;
+  }
+}
+@media (max-width: 570px) {
+  .tabs button {
+    font-size: 13px;
+    padding: 0 4px;
+    gap: 4px;
+  }
+  .tabs button svg {
+    display: none;
+  }
+  .aiForm,
+  .page {
+    font-size: 15px;
+  }
+  .aiForm input,
+  .aiForm textarea {
+    font-size: 16px;
+  }
+}
+@media (max-width: 360px) {
+  .tabs button {
+    font-size: 12px;
+  }
+}

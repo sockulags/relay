@@ -13,7 +13,7 @@ export function store(filename) {
   return {
     get() {
       const row = db.prepare('SELECT * FROM agents WHERE id=1').get()
-      return { revision: row.rev, agents: JSON.parse(row.body) }
+      return { revision: row.rev, agents: normalizeAll(JSON.parse(row.body)) }
     },
     put(agents, rev) {
       const rows = normalizeAll(agents)

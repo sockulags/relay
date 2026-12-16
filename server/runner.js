@@ -14,6 +14,7 @@ const failure = (a, type, message, input = '') => ({
 })
 export function runner({
   db,
+  ai,
   practice = false,
   allowed,
   read,
@@ -64,7 +65,9 @@ export function runner({
       const expected = decide(agent, { type: 'teams', text })
       const list = agent.snow && expected.state === 'ok' ? await lookup() : []
       if (!current(agent)) return
-      const result = decide(agent, { type: 'teams', text }, list)
+      const facts = decide(agent, { type: 'teams', text }, list)
+      const result = ai ? await ai.enrich(agent, facts, { current: () => current(agent) }) : facts
+      if (!current(agent)) return
       if (result.action === 'reply') await reply(renderText(result))
       return db.record(result)
     } catch {
@@ -107,8 +110,25 @@ export function runner({
         })
       }
       const alerts = []
-      for (const item of updates) {
-        const result = decide(a, { type: 'snow', item })
+      for (const [index, item] of updates.entries()) {
+        if (!current(a)) return
+        const facts = decide(a, { type: 'snow', item })
+        let result = facts
+        if (ai && a.provider !== 'rules') {
+          const response = index < 5 ? await ai.enrich(a, facts, { current: () => current(a) }) : null
+          if (!current(a)) return
+          // Keep the factual incident alert even if generation is unavailable or the batch is large.
+          if (response?.state === 'ok') result = response
+          else
+            result = {
+              ...facts,
+              message: 'Incident registrerad utan AI-sammanfattning.',
+              trace: [
+                ...facts.trace,
+                response?.message || 'Max fem AI-sammanfattningar per kontroll.',
+              ],
+            }
+        }
         if (result.action === 'alert') alerts.push(result)
         else db.record(result)
       }

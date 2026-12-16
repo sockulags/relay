@@ -1,3 +1,4 @@
+import { agentAI } from './agents.js'
 // The same deterministic rules power simulations, schedules and the Teams handler.
 // The engine never talks to a network, executes user input or interpolates secrets.
 export const examples = [
@@ -6,6 +7,7 @@ export const examples = [
   { id: 'INC001044', priority: 3, title: 'Skrivare saknas efter omstart', group: 'Support' },
 ]
 export const starter = {
+  ...agentAI({}),
   id: 'incidentvakt',
   name: 'Incidentvakt',
   icon: 'radio',
@@ -50,7 +52,7 @@ export function validate(a) {
     if (!v) throw Error(m)
   }
   check(a && /^[a-z0-9-]{1,60}$/.test(a.id) && typeof a.id === 'string', 'Ogiltigt id.')
-  const clean = { id: a.id }
+  const clean = { id: a.id, ...agentAI(a) }
   for (const [key, len] of Object.entries({
     name: 32,
     description: 180,
@@ -72,7 +74,10 @@ export function validate(a) {
     clean[key] = a[key]
   }
   check(clean.teams || clean.snow, 'Välj minst en händelsekälla.')
-  check(clean.snow || clean.template, 'Skriv en svarsmall för en agent utan ServiceNow.')
+  check(
+    clean.provider !== 'rules' || clean.snow || clean.template,
+    'Skriv en svarsmall för en agent utan ServiceNow.',
+  )
   check(
     [1, 5, 10, 15, 30, 60].includes(a.every) && [1, 2, 3, 4, 5].includes(a.priority),
     'Fel intervall eller prioritet.',
@@ -144,7 +149,12 @@ export function decide(agent, event, pool = []) {
       if (level) items = items.filter((i) => i.priority === Number(level))
     }
     items.sort((a, b) => a.priority - b.priority)
-    trace.push('ServiceNow · ' + items.length + ' träffar efter filtrering')
+    trace.push(
+      'ServiceNow · ' +
+        items.length +
+        (items.length === 1 ? ' träff' : ' träffar') +
+        ' efter filtrering',
+    )
   }
   const first = items[0]
   const fields = {
@@ -176,7 +186,7 @@ export function decide(agent, event, pool = []) {
       log: 'Spara i körningsloggen',
     }[action],
   )
-  return { ...base, state: 'ok', message, action, items: items.slice(0, 5) }
+  return { ...base, state: 'ok', message, action, count: items.length, items: items.slice(0, 5) }
 }
 export function renderText(result) {
   return [

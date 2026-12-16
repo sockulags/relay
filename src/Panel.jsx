@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { X, ChevronDown, RotateCcw, SquareTerminal, ArrowUp, Play } from 'lucide-react'
 import { Badge, Teams, Now } from './icons'
+import { providerName } from '../shared/agents.js'
+import { LoaderCircle } from 'lucide-react'
 import { defaultQuestion } from '../shared/engine'
 export function Result({ run }) {
   return (
@@ -64,7 +66,18 @@ export function HistoryView({ list }) {
     </section>
   )
 }
-export default function Panel({ a, history, run, reset, onClose, source, setSource, pool }) {
+export default function Panel({
+  a,
+  history,
+  testing,
+  server,
+  run,
+  reset,
+  onClose,
+  source,
+  setSource,
+  pool,
+}) {
   const [value, V] = useState('')
   const [issue, I] = useState({
     id: 'INC001045',
@@ -84,6 +97,7 @@ export default function Panel({ a, history, run, reset, onClose, source, setSour
   const set = (k, v) => I((i) => ({ ...i, [k]: v }))
   function send(e) {
     e.preventDefault()
+    if (testing) return
     if (source === 'teams') {
       const text =
         value.trim().replace(new RegExp('^@' + a.name.replaceAll('.', '\\.') + '\\s*', 'i'), '') ||
@@ -150,6 +164,23 @@ export default function Panel({ a, history, run, reset, onClose, source, setSour
           </div>
         ))}
       </div>
+      {testing ? (
+        <div className="aiStatus" role="status">
+          <LoaderCircle size={16} />
+          Modellen arbetar…<button onClick={() => testing.ctrl.abort()}>Avbryt</button>
+        </div>
+      ) : (
+        a.provider !== 'rules' && (
+          <div className="aiStatus">
+            {server
+              ? a.active
+                ? providerName(a.provider) +
+                  (a.provider !== 'ollama' ? ' · skickar testdata via CLI' : '')
+                : 'Pausad · slå på agenten före test'
+              : 'Webbdemo · AI körs på din dator i serverversionen'}
+          </div>
+        )
+      )}
       <form onSubmit={send} className={'composer ' + source}>
         {source === 'teams' ? (
           <div className="entry">
@@ -160,7 +191,7 @@ export default function Panel({ a, history, run, reset, onClose, source, setSour
               maxLength={1200}
               placeholder="Skriv till agenten…"
             />
-            <button className="primary" aria-label="Skicka testmeddelande">
+            <button disabled={!!testing} className="primary" aria-label="Skicka testmeddelande">
               <ArrowUp size={21} strokeWidth="2.6" />
             </button>
           </div>
@@ -215,7 +246,7 @@ export default function Panel({ a, history, run, reset, onClose, source, setSour
               maxLength="90"
               onChange={(e) => set('group', e.target.value)}
             />
-            <button className="primary">
+            <button disabled={!!testing} className="primary">
               <Play size={16} />
               Testa incident
             </button>

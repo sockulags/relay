@@ -1,3 +1,6 @@
+import { catalog } from './mcp.js'
+import { intelligence } from './agent.js'
+import { makeProviders } from './providers.js'
 import { lab } from './lab.js'
 import http from 'node:http'
 import { mkdirSync, readFileSync } from 'node:fs'
@@ -20,9 +23,26 @@ const allowed = practice
       .map((s) => s.trim())
       .filter(Boolean)
 const read = practice ? lab(dir) : allowed.length ? serviceNow(env) : null
+const background = (env.RELAY_AI_IDS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean)
+const [registry, models] = await Promise.all([catalog(env, practice), makeProviders(env)])
+const ai = intelligence({ catalog: registry, adapters: models.adapters, background })
+async function body(req) {
+  const chunks = []
+  let size = 0
+  for await (const buf of req) {
+    size += buf.length
+    if (size > 2000000) throw Error('Begäran är för stor.')
+    chunks.push(buf)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString())
+}
 let notify
 const daemon = runner({
   db,
+  ai,
   practice,
   allowed,
   read,
@@ -51,6 +71,20 @@ const admin = http.createServer(async (req, res) => {
   )
     return json({}, 403)
   const path = req.url.split('?')[0]
+  if (path === '/api/test' && req.headers['x-relay'] === 'studio' && req.method === 'POST') {
+    const controller = new AbortController()
+    res.on('close', () => controller.abort())
+    try {
+      const input = await body(req)
+      const { agents, revision } = db.get()
+      const a = agents.find((a) => a.id === input.id)
+      if (!a || revision !== input.revision)
+        return json({ error: 'Ladda om agenten. Konfigurationen har ändrats.' }, 409)
+      return json(await ai.preview(a, input, controller.signal))
+    } catch {
+      return json({ error: 'Kontrollera testdata och serverns inställningar.' }, 400)
+    }
+  }
   if (path === '/api/workspace' && req.headers['x-relay'] === 'studio') {
     if (req.method === 'GET')
       return json({
@@ -59,6 +93,9 @@ const admin = http.createServer(async (req, res) => {
         connections: {
           allowed: practice ? [] : allowed,
           practice,
+          providers: models.status,
+          mcp: registry.status,
+          background,
           teams: !!notify,
           snow: !!read && !practice,
           alerts: !!notify && env.RELAY_ALLOW_ALERTS === 'yes',
@@ -67,14 +104,7 @@ const admin = http.createServer(async (req, res) => {
       })
     if (req.method === 'PUT') {
       try {
-        const chunks = []
-        let size = 0
-        for await (const buf of req) {
-          size += buf.length
-          if (size > 200000) return json({}, 413)
-          chunks.push(buf)
-        }
-        const doc = JSON.parse(Buffer.concat(chunks).toString())
+        const doc = await body(req)
         return json(db.put(doc.agents, doc.revision))
       } catch (err) {
         return json({ error: err instanceof SyntaxError ? 'Ogiltig JSON' : err.message }, 400)
