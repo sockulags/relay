@@ -21,11 +21,12 @@ export function runner({
   notify,
   defaultAgent,
   now = Date.now,
+  canRun = () => true,
 }) {
   const due = new Map(),
     busy = new Set()
   const enabled = () =>
-    db.get().agents.filter((a) => (practice || allowed.includes(a.id)) && a.active)
+    db.get().agents.filter((a) => (practice || allowed.includes(a.id)) && a.active && canRun(a))
   const current = (a) => enabled().some((x) => JSON.stringify(a) === JSON.stringify(x))
   const status = { lastPoll: 0, lastError: null }
   let cached = null,
@@ -48,7 +49,7 @@ export function runner({
         .finally(() => (pending = null))
     return pending
   }
-  async function mention(event, reply) {
+  async function mention(event, reply, fallback = defaultAgent) {
     const agents = enabled()
       .filter((a) => a.teams)
       .sort((a, b) => b.name.length - a.name.length)
@@ -58,12 +59,25 @@ export function runner({
         txt === a.name.toLowerCase() ||
         [' ', ':', ','].some((sep) => txt.startsWith(a.name.toLowerCase() + sep)),
     )
-    const agent = named || agents.find((a) => a.id === defaultAgent)
+    const agent = named || agents.find((a) => a.id === fallback)
     if (!agent || !db.claim('teams:' + event.id)) return
     const text = named ? event.text.slice(named.name.length).replace(/^[\s,:]+/, '') : event.text
     try {
       const expected = decide(agent, { type: 'teams', text })
-      const list = agent.snow && expected.state === 'ok' ? await lookup() : []
+      let list = []
+      if (agent.snow && expected.state === 'ok') {
+        try {
+          list = await lookup()
+        } catch {
+          return db.record(
+            failure(
+              agent,
+              'teams',
+              'ServiceNow kunde inte läsas. Kontrollera anslutning och behörigheter.',
+            ),
+          )
+        }
+      }
       if (!current(agent)) return
       const facts = decide(agent, { type: 'teams', text }, list)
       const result = ai ? await ai.enrich(agent, facts, { current: () => current(agent) }) : facts
@@ -75,7 +89,7 @@ export function runner({
         failure(
           agent,
           'teams',
-          'Kunde inte hämta incidenter eller skicka svar. Kontrollera anslutningarna.',
+          'Kunde inte skicka svaret. Kontrollera att boten finns i teamet och har rätt att svara.',
         ),
       )
     }

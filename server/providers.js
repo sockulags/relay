@@ -38,14 +38,14 @@ const cliEnv = [
   'CODEX_HOME',
   'CLAUDE_CONFIG_DIR',
 ]
-function environment(env) {
+export function environment(env) {
   return {
     ...Object.fromEntries(cliEnv.filter((k) => env[k]).map((k) => [k, env[k]])),
     NO_COLOR: '1',
     CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1',
   }
 }
-async function binary(p, env) {
+export async function binary(p, env) {
   const override = env['RELAY_' + p.id.toUpperCase() + '_BIN']
   const candidates = override
     ? [override]
@@ -211,7 +211,7 @@ async function useCLI(bin, id, env, request) {
 }
 
 const ollama = 'http://127.0.0.1:11434/api/'
-async function localModels() {
+export async function localModels() {
   try {
     const res = await fetch(ollama + 'tags', { signal: AbortSignal.timeout(1300), redirect: 'error' })
     if (res.ok)

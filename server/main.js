@@ -1,3 +1,7 @@
+import { host } from './host.js'
+import { createSetup } from './setup.js'
+import { PublicError } from './providers.js'
+import { once } from 'node:events'
 import { catalog } from './mcp.js'
 import { intelligence } from './agent.js'
 import { makeProviders } from './providers.js'
@@ -11,7 +15,7 @@ import { serviceNow, connectTeams } from './connectors.js'
 
 process.umask(0o077)
 const env = process.env
-const port = Number(env.RELAY_PORT || 3410)
+let port = host.token ? 0 : Number(env.RELAY_PORT || 3410)
 const dir = env.RELAY_DATA || 'data'
 mkdirSync(dir, { recursive: true })
 const db = store(dir + '/relay.sqlite')
@@ -23,7 +27,7 @@ const allowed = practice
       .map((s) => s.trim())
       .filter(Boolean)
 const read = practice ? lab(dir) : allowed.length ? serviceNow(env) : null
-const background = (env.RELAY_AI_IDS || '')
+const background = (((practice || allowed.length) && env.RELAY_AI_IDS) || '')
   .split(',')
   .map((s) => s.trim())
   .filter(Boolean)
@@ -46,6 +50,7 @@ const daemon = runner({
   practice,
   allowed,
   read,
+  canRun: (a) => setup.canRun(a),
   defaultAgent: env.RELAY_DEFAULT_ID || 'incidentvakt',
   notify: async (text) => {
     if (practice) return
@@ -53,7 +58,23 @@ const daemon = runner({
     await notify(text)
   },
 })
-if (allowed.length && !practice) notify = await connectTeams(env, daemon.mention)
+const setup = createSetup({
+  env,
+  db,
+  host,
+  practice,
+  allowed,
+  background,
+  daemon,
+  models,
+  hasSnow: !!read && !practice,
+  refresh: async () => {
+    const fresh = await makeProviders(env)
+    models.status = fresh.status
+    for (const [id, value] of fresh.adapters) models.adapters.set(id, value)
+  },
+})
+if (allowed.length && !practice) notify = await connectTeams(env, daemon.mention, setup.report)
 const admin = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Cache-Control', 'no-store')
@@ -66,11 +87,41 @@ const admin = http.createServer(async (req, res) => {
     res.end(JSON.stringify(data))
   }
   if (
+    (host.token && req.headers['x-relay-desktop'] !== host.token) ||
     !['127.0.0.1:' + port, 'localhost:' + port].includes(req.headers.host) ||
     (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host)
   )
     return json({}, 403)
   const path = req.url.split('?')[0]
+  if (
+    path.startsWith('/api/setup/') &&
+    req.headers['x-relay'] === 'studio' &&
+    req.method === 'POST'
+  ) {
+    if (!req.headers['content-type']?.startsWith('application/json')) return json({}, 415)
+    try {
+      const payload = await body(req)
+      const result = await setup.actions(path.slice('/api/setup/'.length), payload)
+      if (result instanceof Uint8Array) {
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': 'attachment; filename="Relay-Teams.zip"',
+        })
+        return res.end(result)
+      }
+      return json(result)
+    } catch (error) {
+      return json(
+        {
+          error:
+            error instanceof PublicError
+              ? error.message
+              : 'Kontrollera inställningarna och försök igen.',
+        },
+        400,
+      )
+    }
+  }
   if (path === '/api/test' && req.headers['x-relay'] === 'studio' && req.method === 'POST') {
     const controller = new AbortController()
     res.on('close', () => controller.abort())
@@ -96,7 +147,8 @@ const admin = http.createServer(async (req, res) => {
           providers: models.status,
           mcp: registry.status,
           background,
-          teams: !!notify,
+          teams: !!notify || !!setup.status().active,
+          setup: setup.status(),
           snow: !!read && !practice,
           alerts: !!notify && env.RELAY_ALLOW_ALERTS === 'yes',
           ...daemon.status,
@@ -132,7 +184,12 @@ const admin = http.createServer(async (req, res) => {
   }
   json({}, 404)
 })
-admin.listen(port, '127.0.0.1', () => console.log('Relay · http://127.0.0.1:' + port))
+admin.listen(port, '127.0.0.1')
+await once(admin, 'listening')
+port = admin.address().port
+export const url = 'http://127.0.0.1:' + port
+console.log('Relay · ' + url)
+void setup.restore()
 const tick = () => daemon.tick().catch(() => console.error('Kontroll misslyckades.'))
 const loop = setInterval(tick, practice ? 2000 : 10000)
 void tick()

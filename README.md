@@ -2,6 +2,35 @@
 
 Bygg och prova egna agenter för Teams och ServiceNow. Välj regler, en lokal språkmodell eller en leverantör via ett inloggat terminalprogram. Testpanelen simulerar Teams och ServiceNow. Modellanrop och tillåtna MCP-anrop körs på riktigt i serverversionen.
 
+## Starta utan terminal
+
+1. Öppna [Build Relay](https://github.com/sockulags/relay/actions/workflows/build.yml), välj en godkänd körning och hämta **Relay-Windows-x64**, **Relay-Mac-Apple-Silicon** eller **Relay-Linux-x64** under Artifacts. GitHub kräver inloggning. Packa upp hela arkivet och eventuellt inre arkiv. Behåll mappen på en fast plats.
+2. Öppna **Relay.exe**, **Relay.app** eller **Relay**. Paketen innehåller egen körmiljö. De är testbyggen utan betrodd utgivarsignatur eller Apple-notarisering. Följ organisationens regler för appar. Använd vid behov en godkänd installation från IT.
+3. Klicka på **Teams-bot**. För att prova appen utan Microsoft-konto kan du direkt använda testpanelen med fiktiva incidenter. Den skickar inget till Teams.
+
+### Från Microsoft-konto till första svar
+
+Använd en testorganisation och en kanal utan känsligt material. Du behöver rätt att registrera en app, konfigurera en bot och installera egna Teams-appar. Om din organisation sköter registreringarna centralt kan du be IT ordna en testbot. Relay skapar inga resurser i din organisation automatiskt.
+
+1. **Microsoft**. Skapa eller välj en app för en enda organisation i [Microsoft Entra](https://entra.microsoft.com/). Kopiera program-ID, katalog-ID och klienthemlighetens värde. Klicka på **Verifiera och fortsätt**. Relay begär en token för boten direkt från Microsoft. Den här kontrollen verifierar appens inloggning. Kanal och svar verifieras först vid ett riktigt meddelande.
+2. **Kanal & agent**. I Teams väljer du Kopiera länk till kanal. Klistra in länken och ditt eget objekt-ID från Entra → Användare. Börja med **Support**. Den svarar utan AI och ServiceNow. Guiden kopplar en aktiv agent till en kanal. Privatchattar ingår inte. Endast listade användare får fråga men hela kanalen ser svaren.
+3. **Teams-app**. Koppla botregistreringen till samma program-ID. Välj rätt anslutningssätt nedan. Ange organisationens namn och publika HTTPS-länkar. Hämta **Relay-Teams.zip** och [installera den i teamet](https://learn.microsoft.com/en-us/microsoftteams/platform/concepts/deploy-and-publish/apps-upload). Filen innehåller manifest och ikoner. Om appen redan är installerad kan du hoppa över nedladdningen.
+4. **Start & test**. Starta boten. Välj Relay i omnämnandemenyn i kanalen och skriv **@Relay Hej!**. Support ber dig beskriva problemet. Följ den senaste händelsen i guiden. Vid fel kontrollerar du bland annat organisation, kanal, avsändare, nyckelord och modell. **Koppla från och glöm boten** stoppar lyssnaren och raderar den sparade profilen. Botregistreringen hos Microsoft ligger kvar.
+
+**WebSocket** är Microsoft Teams SDK:s experimentella Socket Mode för lokal utveckling med nya botar. Det kräver stöd för Socket Mode hos Microsoft och tillåten utgående trafik. Ingen publik port används. Om boten saknar stöd väljer du HTTPS.
+
+**HTTPS** passar en befintlig [Azure Bot](https://learn.microsoft.com/en-us/azure/bot-service/bot-service-quickstart-registration?view=azure-bot-service-4.0). Aktivera [Microsoft Teams under Channels](https://learn.microsoft.com/en-us/azure/bot-service/channel-connect-teams?view=azure-bot-service-4.0). Din organisation behöver ordna en publik HTTPS-adress. Sätt Messaging endpoint till exempelvis `https://bot.example.org/api/messages`. Vidarebefordra endast POST på den sökvägen till botport 3978. Relay lyssnar på HTTP bakom er HTTPS-proxy och kontrollerar Microsofts autentisering. Dela aldrig administrationsporten. En startad lyssnare bekräftar inte att Microsoft når den.
+
+**Bakgrundsdrift** håller appen igång när du stänger fönstret. På Windows och macOS kan den även starta vid inloggning. Öppna appen igen eller välj Avsluta Relay via ikonen i meddelandefältet eller menyraden. Datorn måste vara vaken och användaren inloggad. På Linux krävs skrivbordsmiljö med stöd för statusikoner för att se ikonen. Det här är en process för den inloggade användaren.
+
+**Lagring**. Relay använder en privat lokal port i skrivbordsappen. Inställningar och historik lagras i appens användarkatalog. Guidens hemlighet ligger först i processens minne. En verifiering gäller i 30 minuter före start. För att återansluta vid start, välj Kom ihåg boten innan du startar den. Det valet visas bara om Electron safeStorage har operativsystemets nyckelskydd. Den krypterade profilen innehåller även klienthemligheten. Övrig historik och agentinställningar i SQLite är fortfarande i klartext. Serverversionen av guiden behåller anslutningen under processen. En installation som styrs av miljövariabler hanteras som tidigare.
+
+**AI-leverantörer** i guiden öppnar den installerade klientens egen inloggning och kontrollerar status. Installera leverantörens officiella klient separat om den saknas. Vissa klienter kräver egna installationssteg eller att du slutför inloggningen utanför Relay. Ollama kontrolleras via den lokala modellistan. Välj agentens svarsmotor under AI och verktyg och prova ett modellsvar med Testkör. Tillåt AI för Teams uttryckligen i steg 2. Personliga molnklienter är begränsade till en avsändare i guiden. Använd bara ditt eget objekt-ID. Verifiera alltid vad din plan och arbetsgivare medger. Vid byte av svarsmotor behöver boten anslutas på nytt.
+
+### Bygga skrivbordsappen från källkod
+
+Kör `npm ci`, `npm ci --prefix desktop`, `npm run build` och `npm run desktop` på önskad plattform med Node.js 24. Resultatet hamnar i `out/desktop`. Kör `npm run test:desktop` från projektmappen med tillgång till grafiskt skrivbord. `npm run test:setup` testar guiden med simulerad Entra-verifiering och lokal Teams-lyssnare.
+
 ## Testa utan företagskonton
 
 Använd Node.js 24 med npm. Kör från projektmappen.
@@ -93,7 +122,7 @@ I regelläget ger en tom svarsmall ett standardsvar. Exempel på egen mall är `
 
 `npm start` startar webbgränssnitt och arbetare på en maskin med Node.js 24. Kör en enda instans under en processhanterare med automatisk omstart och en beständig datakatalog. När datorn eller processen stängs av upphör bevakningen. Detta är en prototyp för en administratör. Administrationsgränssnittet saknar användarinloggning och lyssnar enbart på lokal loopback. Exponera aldrig administrationsporten via internet eller en delad proxy.
 
-Utan angivna live-id:n startar inga Teams- eller ServiceNow-anslutningar. Välj en godkänd testmiljö och injicera bara de variabler som behövs via driftmiljöns hemlighetshanterare. Variabler läses vid start. Skriv inte in hemligheter i testpanelen, källkoden eller agentmallarna.
+Utan angivna live-id:n eller en aktiverad bot i guiden startar inga Teams- eller ServiceNow-anslutningar. Välj en godkänd testmiljö och injicera bara de variabler som behövs via driftmiljöns hemlighetshanterare. Variabler läses vid start. Skriv inte in hemligheter i testpanelen, källkoden eller agentmallarna.
 
 | Variabel | Funktion |
 | --- | --- |

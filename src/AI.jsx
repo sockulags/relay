@@ -90,7 +90,7 @@ function LookupEditor({ tool, change, remove }) {
     </div>
   )
 }
-export function AISettings({ a, connections, server, onSave, cancel, onDirty }) {
+export function AISettings({ openAccounts, a, connections, server, onSave, cancel, onDirty }) {
   const [d, D] = useState(a),
     [error, E] = useState('')
   const set = (fields) => {
@@ -144,7 +144,13 @@ export function AISettings({ a, connections, server, onSave, cancel, onDirty }) 
                     ? 'Använder Ollama på datorn där Relay körs.'
                     : 'Testkörning skickar instruktioner, indata och valda verktygsresultat till leverantören. Abonnemangets villkor och kvot gäller.'}
               </p>
-              <code>{source.login}</code>
+              {server && !connections.practice ? (
+                <button className="openGuide" type="button" onClick={openAccounts}>
+                  Hantera AI-inloggning →
+                </button>
+              ) : (
+                <code>{source.login}</code>
+              )}
             </div>
             <label>
               Modell <span className="optional">valfritt</span>
@@ -270,7 +276,7 @@ export function ProviderStatus({ connections, server }) {
       <h3>Modeller och verktyg</h3>
       <p>
         {server
-          ? 'Relay kontrollerar installationerna vid start. Inloggning och tillgänglig kvot kan först bekräftas vid körning.'
+          ? 'Öppna Teams-bot → AI-leverantörer för att ansluta och kontrollera inloggningen. Använd Testkör för att prova ett modellsvar.'
           : 'Webbdemon kan spara AI-inställningar och prova uppslagstabeller. Importera agenten i Relay på datorn för att köra modellen och MCP.'}
       </p>
       {providers.slice(1).map((p) => {

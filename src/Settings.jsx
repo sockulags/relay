@@ -285,7 +285,7 @@ export function NewAgent({ create }) {
     </form>
   )
 }
-export function Connections({ connections, agents, load, server }) {
+export function Connections({ connections, agents, load, server, openSetup }) {
   const [error, E] = useState('')
   function download() {
     const url = URL.createObjectURL(
@@ -315,6 +315,9 @@ export function Connections({ connections, agents, load, server }) {
         <b>Microsoft Teams</b>
         <span>{connections.teams ? 'Bot startad' : 'Simulerad'}</span>
       </div>
+      <button className="openGuide" onClick={openSetup}>
+        {connections.teams ? 'Hantera Teams-bot' : 'Anslut Microsoft Teams'} →
+      </button>
       <p>
         Servern tar emot @omnämnanden från tillåtna användare i en vald kanal och kan svara i tråden.
         Kanallarm är {connections.alerts ? 'aktiverade' : 'avstängda'}.

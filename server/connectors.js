@@ -50,24 +50,29 @@ export function serviceNow(env, request = fetch) {
   }
 }
 
-export function parseMention(activity, policy) {
+export function parseMention(activity, policy, explain = () => {}) {
+  const skip = (reason) => {
+    explain(reason)
+    return null
+  }
   if (
     activity.channelId !== 'msteams' ||
     !activity.id ||
-    activity.channelData?.tenant?.id !== policy.tenant ||
-    activity.channelData?.channel?.id !== policy.channel
+    activity.channelData?.tenant?.id?.toLowerCase() !== policy.tenant.toLowerCase()
   )
-    return null
+    return skip('Fel organisation eller händelsetyp.')
+  if (activity.channelData?.channel?.id !== policy.channel)
+    return skip('Fel kanal. Kontrollera kanallänken och skriv i den valda teamkanalen.')
   const bot = activity.recipient?.id
   if (
     !bot ||
     bot === activity.from?.id ||
     !activity.from?.aadObjectId ||
-    !policy.users.includes(activity.from.aadObjectId)
+    !policy.users.includes(activity.from.aadObjectId.toLowerCase())
   )
-    return null
+    return skip('Avsändaren är inte godkänd. Kontrollera ditt objekt-ID i Entra.')
   const mention = activity.entities?.find((e) => e.type === 'mention' && e.mentioned?.id === bot)
-  if (!mention) return null
+  if (!mention) return skip('Botomnämnande saknas. Välj Relay i Teams förslagslista.')
   const text = (activity.text || '')
     .replace(mention.text || '', '')
     .replace(/<at>[^<]*<\/at>/gi, '')
@@ -77,32 +82,63 @@ export function parseMention(activity, policy) {
   return { id: activity.id, text }
 }
 export const asPlain = (text) => ({ type: 'message', textFormat: 'plain', text })
-export async function connectTeams(env, handle) {
+export async function connectTeams(env, handle, report = () => {}) {
   if (!env.TEAMS_CLIENT_ID) return null
   const policy = {
     tenant: env.TEAMS_TENANT_ID,
     channel: env.TEAMS_CHANNEL_ID,
     users: (env.TEAMS_USERS || '')
       .split(',')
-      .map((s) => s.trim())
+      .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   }
   if (!env.TEAMS_CLIENT_SECRET || !policy.tenant || !policy.channel || !policy.users.length)
     throw Error('Teams kräver klienthemlighet, organisation, kanal och användarlista.')
   if (env.DANGEROUSLY_ALLOW_UNAUTHENTICATED_REQUESTS === 'true' || env.SKIP_AUTH === 'true')
     throw Error('Teams kräver autentisering.')
-  const { App } = await import('@microsoft/teams.apps')
+  const { App, ExpressAdapter } = await import('@microsoft/teams.apps')
+  const socketMode = env.RELAY_TEAMS_TRANSPORT === 'socket'
+  const adapter = socketMode ? undefined : new ExpressAdapter()
   const app = new App({
+    socketMode,
+    httpServerAdapter: adapter,
     tenantId: policy.tenant,
     clientId: env.TEAMS_CLIENT_ID,
     clientSecret: env.TEAMS_CLIENT_SECRET,
     dangerouslyAllowUnauthenticatedRequests: false,
     skipAuth: false,
   })
-  app.on('message', async ({ activity, reply }) => {
-    const event = parseMention(activity, policy)
-    if (event) await handle(event, (text) => reply(asPlain(text)))
+  let startupError
+  app.event('error', ({ error }) => {
+    startupError = error
+    report('error', 'Microsofts SDK rapporterade ett fel. Kontrollera nätverk och botregistrering.')
   })
-  await app.start(Number(env.TEAMS_PORT || 3978))
-  return (text) => app.send(policy.channel, asPlain(text))
+  app.on('message', async ({ activity, reply }) => {
+    const event = parseMention(activity, policy, (reason) => report('ignored', reason))
+    if (!event) return
+    report('received', 'Omnämnande mottaget. Agenten arbetar.')
+    const result = await handle(event, (text) => reply(asPlain(text)))
+    if (!result)
+      return report('ignored', 'Ingen aktiv agent matchade eller meddelandet hade redan behandlats.')
+    if (result.state === 'ok' && result.action === 'reply')
+      report('sent', 'Teams tog emot svaret i tråden.')
+    else
+      report(
+        result.state === 'error' ? 'error' : 'ignored',
+        result.state === 'ok' ? 'Svar är avstängda för agenten.' : result.message,
+      )
+  })
+  try {
+    await app.start(Number(env.TEAMS_PORT || 3978))
+    // In HTTP mode the SDK emits startup failures instead of rejecting start().
+    if (adapter && !adapter.server?.listening) throw startupError || Error('Teams kunde inte starta')
+  } catch (e) {
+    await app.stop()
+    throw e
+  }
+  const send = (text) => app.send(policy.channel, asPlain(text))
+  send.stop = () => app.stop()
+  send.status = () =>
+    socketMode ? app.socketMode.status : adapter.server.listening ? 'listening' : 'stopped'
+  return send
 }

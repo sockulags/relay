@@ -1,6 +1,6 @@
 {
   "name": "relay-agentstudio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "private": true,
   "engines": {
@@ -14,20 +14,23 @@
     "sandbox": "vite build --mode sandbox --outDir sandbox",
     "lab": "node server/practice.js",
     "teams": "node teams/package.js",
-    "test:ollama": "node tests/ollama.js"
+    "test:ollama": "node tests/ollama.js",
+    "desktop": "node desktop/build.js",
+    "test:setup": "node tests/setup-browser.js",
+    "test:desktop": "node tests/desktop.js"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",
     "@microsoft/teams.apps": "2.3.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ajv": "^8.20.0",
+    "fflate": "^0.8.4",
     "lucide-react": "^0.562.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "fflate": "^0.8.4",
     "playwright-core": "^1.60.0",
     "prettier": "^3.6.1",
     "vite": "^8.0.0"

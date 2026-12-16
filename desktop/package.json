@@ -1,0 +1,8 @@
+{
+  "name": "relay-desktop-build",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@electron/packager": "20.3.1"
+  }
+}

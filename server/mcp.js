@@ -45,7 +45,10 @@ function transport(s, env) {
       command: s.command,
       args: s.args || [],
       stderr: 'ignore',
-      env: Object.fromEntries((s.passEnv || []).filter((k) => env[k]).map((k) => [k, env[k]])),
+      env: {
+        ...Object.fromEntries((s.passEnv || []).filter((k) => env[k]).map((k) => [k, env[k]])),
+        ...(s === sample && process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+      },
     })
   const url = new URL(s.url)
   if (

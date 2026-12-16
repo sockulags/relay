@@ -16,7 +16,8 @@ import {
   X,
   Server,
 } from 'lucide-react'
-import { Badge } from './icons'
+import Setup from './Setup'
+import { Badge, Teams } from './icons'
 import { Settings, NewAgent, Overlay, Connections } from './Settings'
 import Flow from './Flow'
 import Panel, { HistoryView } from './Panel'
@@ -208,6 +209,11 @@ function App({ start }) {
         text: a.keyword || (a.snow && a.priority === 1 ? defaultQuestion : 'Vad är status?'),
       })
   }
+  async function refresh() {
+    if (!server) return
+    const data = await api()
+    update((prev) => ({ ...prev, runs: data.runs, connections: data.connections }))
+  }
   function dialog(name) {
     D(false)
     M(name)
@@ -247,6 +253,10 @@ function App({ start }) {
           ))}
         </div>
         <div className="links">
+          <button onClick={() => dialog('Teams-bot')}>
+            <Teams width={21} />
+            Teams-bot
+          </button>
           <button onClick={() => dialog('Körningar')}>
             <History />
             Körningar
@@ -344,6 +354,7 @@ function App({ start }) {
             <Flow key={a.id} a={a} edit={edit} />
           ) : tab === 'AI och verktyg' ? (
             <AISettings
+              openAccounts={() => dialog('AI-leverantörer')}
               key={a.id}
               a={a}
               connections={connections}
@@ -421,46 +432,57 @@ function App({ start }) {
           </div>
         </div>
       </main>
-      {modal && (
-        <Overlay title={modal} close={() => M('')}>
-          {modal === 'Ny agent' ? (
-            <NewAgent
-              create={async (next) => {
-                await save([...agents, next])
-                choose(next.id)
-                if (next.provider === 'rules') edit('name')
-                else T('AI och verktyg')
-                M('')
-                S(next.teams ? 'teams' : 'snow')
-              }}
-            />
-          ) : modal === 'Körningar' ? (
-            <HistoryView list={runs} />
-          ) : (
-            <Connections
-              agents={agents}
-              connections={connections}
-              server={server}
-              load={async (data) => {
-                if (dirty) throw Error('Spara aktuella ändringar först.')
-                const list = normalizeAll(data)
-                if (server && connections.allowed.length)
-                  throw Error('Stäng av livekopplingar före import.')
-                if (
-                  !confirm(
-                    'Ersätt dina nuvarande agenter med ' + list.length + ' importerade agenter?',
+      {['Teams-bot', 'AI-leverantörer'].includes(modal) ? (
+        <Setup
+          start={modal === 'AI-leverantörer' ? 4 : undefined}
+          agents={agents}
+          connections={connections}
+          close={() => M('')}
+          refresh={refresh}
+        />
+      ) : (
+        modal && (
+          <Overlay title={modal} close={() => M('')}>
+            {modal === 'Ny agent' ? (
+              <NewAgent
+                create={async (next) => {
+                  await save([...agents, next])
+                  choose(next.id)
+                  if (next.provider === 'rules') edit('name')
+                  else T('AI och verktyg')
+                  M('')
+                  S(next.teams ? 'teams' : 'snow')
+                }}
+              />
+            ) : modal === 'Körningar' ? (
+              <HistoryView list={runs} />
+            ) : (
+              <Connections
+                openSetup={() => dialog('Teams-bot')}
+                agents={agents}
+                connections={connections}
+                server={server}
+                load={async (data) => {
+                  if (dirty) throw Error('Spara aktuella ändringar först.')
+                  const list = normalizeAll(data)
+                  if (server && connections.allowed.length)
+                    throw Error('Stäng av livekopplingar före import.')
+                  if (
+                    !confirm(
+                      'Ersätt dina nuvarande agenter med ' + list.length + ' importerade agenter?',
+                    )
                   )
-                )
-                  return
-                await save(list)
-                H([])
-                C({})
-                M('')
-                select(list[0])
-              }}
-            />
-          )}
-        </Overlay>
+                    return
+                  await save(list)
+                  H([])
+                  C({})
+                  M('')
+                  select(list[0])
+                }}
+              />
+            )}
+          </Overlay>
+        )
       )}
       {notice && (
         <div className="toast" role="status">

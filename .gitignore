@@ -7,3 +7,4 @@ data/
 out/
 tests/.lab-*/
 tests/.db-*/
+desktop-stage/

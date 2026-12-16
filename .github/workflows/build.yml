@@ -27,6 +27,9 @@ jobs:
       - run: npm run test:browser
         env:
           CHROME_PATH: /usr/bin/google-chrome
+      - run: npm run test:setup
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
       - uses: actions/upload-artifact@v6
         with:
           name: relay
@@ -41,3 +44,49 @@ jobs:
             package.json
             package-lock.json
             README.md
+
+  desktop:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: Windows-x64
+            path: out/desktop/Relay-win32-x64/
+          - os: macos-latest
+            target: Mac-Apple-Silicon
+            path: out/Relay-mac.zip
+          - os: ubuntu-latest
+            target: Linux-x64
+            path: out/Relay-linux.tar.gz
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix desktop
+      - run: npm run build
+      - run: npm run desktop
+      - if: runner.os == 'macOS'
+        run: codesign --force --deep --sign - out/desktop/Relay-darwin-arm64/Relay.app
+      - if: runner.os != 'Linux'
+        run: npm run test:desktop
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:desktop
+      - if: runner.os == 'macOS'
+        run: ditto -c -k --keepParent out/desktop/Relay-darwin-arm64/Relay.app out/Relay-mac.zip
+      - if: runner.os == 'Linux'
+        run: tar -C out/desktop -czf out/Relay-linux.tar.gz Relay-linux-x64
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Relay-${{ matrix.target }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 14
