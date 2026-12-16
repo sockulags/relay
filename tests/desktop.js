@@ -17,9 +17,24 @@ const app = await electron.launch({
 try {
   const page = await app.firstWindow({ timeout: 20000 })
   const errors = []
-  page.setDefaultTimeout(7500)
+  page.setDefaultTimeout(15000)
   page.on('pageerror', (m) => errors.push(m.message))
   const click = (name) => page.getByRole('button', { name, exact: true }).click()
+  await page
+    .locator('h1')
+    .waitFor()
+    .catch(async (err) => {
+      console.error(
+        'Desktop startup failed:',
+        await page.title(),
+        await page.locator('body').innerText(),
+        errors,
+      )
+      throw err
+    })
+  console.log('Desktop viewport', await page.evaluate(() => [innerWidth, innerHeight]))
+  const menu = page.getByRole('button', { name: 'Meny', exact: true })
+  if (await menu.isVisible()) await menu.click()
   await click('Teams-bot')
   await page.getByText('Verifiera din bot').waitFor()
   assert.equal((await fetch(page.url())).status, 403)

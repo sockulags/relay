@@ -54,7 +54,7 @@ jobs:
           - os: windows-latest
             target: Windows-x64
             path: out/desktop/Relay-win32-x64/
-          - os: macos-latest
+          - os: macos-15
             target: Mac-Apple-Silicon
             path: out/Relay-mac.zip
           - os: ubuntu-latest
