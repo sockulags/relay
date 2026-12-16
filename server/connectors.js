@@ -82,7 +82,7 @@ export function parseMention(activity, policy, explain = () => {}) {
   return { id: activity.id, text }
 }
 export const asPlain = (text) => ({ type: 'message', textFormat: 'plain', text })
-export async function connectTeams(env, handle, report = () => {}) {
+export async function connectTeams(env, handle, report = () => {}, discover) {
   if (!env.TEAMS_CLIENT_ID) return null
   const policy = {
     tenant: env.TEAMS_TENANT_ID,
@@ -92,7 +92,12 @@ export async function connectTeams(env, handle, report = () => {}) {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean),
   }
-  if (!env.TEAMS_CLIENT_SECRET || !policy.tenant || !policy.channel || !policy.users.length)
+  if (
+    !env.TEAMS_CLIENT_SECRET ||
+    !policy.tenant ||
+    (!policy.channel && !discover) ||
+    !policy.users.length
+  )
     throw Error('Teams kräver klienthemlighet, organisation, kanal och användarlista.')
   if (env.DANGEROUSLY_ALLOW_UNAUTHENTICATED_REQUESTS === 'true' || env.SKIP_AUTH === 'true')
     throw Error('Teams kräver autentisering.')
@@ -113,21 +118,28 @@ export async function connectTeams(env, handle, report = () => {}) {
     startupError = error
     report('error', 'Microsofts SDK rapporterade ett fel. Kontrollera nätverk och botregistrering.')
   })
-  app.on('message', async ({ activity, reply }) => {
-    const event = parseMention(activity, policy, (reason) => report('ignored', reason))
-    if (!event) return
-    report('received', 'Omnämnande mottaget. Agenten arbetar.')
-    const result = await handle(event, (text) => reply(asPlain(text)))
-    if (!result)
-      return report('ignored', 'Ingen aktiv agent matchade eller meddelandet hade redan behandlats.')
-    if (result.state === 'ok' && result.action === 'reply')
-      report('sent', 'Teams tog emot svaret i tråden.')
-    else
-      report(
-        result.state === 'error' ? 'error' : 'ignored',
-        result.state === 'ok' ? 'Svar är avstängda för agenten.' : result.message,
-      )
-  })
+  if (discover) {
+    app.on('install.add', discover)
+    app.on('message', discover)
+  } else
+    app.on('message', async ({ activity, reply }) => {
+      const event = parseMention(activity, policy, (reason) => report('ignored', reason))
+      if (!event) return
+      report('received', 'Omnämnande mottaget. Agenten arbetar.')
+      const result = await handle(event, (text) => reply(asPlain(text)))
+      if (!result)
+        return report(
+          'ignored',
+          'Ingen aktiv agent matchade eller meddelandet hade redan behandlats.',
+        )
+      if (result.state === 'ok' && result.action === 'reply')
+        report('sent', 'Teams tog emot svaret i tråden.')
+      else
+        report(
+          result.state === 'error' ? 'error' : 'ignored',
+          result.state === 'ok' ? 'Svar är avstängda för agenten.' : result.message,
+        )
+    })
   try {
     await app.start(Number(env.TEAMS_PORT || 3978))
     // In HTTP mode the SDK emits startup failures instead of rejecting start().

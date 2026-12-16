@@ -1,3 +1,4 @@
+import { registration } from './registration.js'
 import { randomUUID } from 'node:crypto'
 import { teamsPackage } from '../teams/manifest.js'
 import { audience, agentIssue, guid } from '../shared/teams.js'
@@ -70,7 +71,9 @@ export function createSetup({
   const report = (kind, message) => {
     event = { kind, message, time: Date.now() }
   }
+  const quick = registration({ host, connect: host.connect || connectTeams, activate, validate })
   const status = () => ({
+    quick: locked ? null : quick.status(),
     locked,
     desktop: host.settings?.() || null,
     secure: !!host.vault,
@@ -147,6 +150,16 @@ export function createSetup({
     pending = null
     event = null
   }
+  async function restoreSaved() {
+    if (saved.app && !saved.channel && host.microsoft) {
+      const profile = saved
+      saved = null
+      await quick.restore(profile)
+    } else {
+      await verifyBot(saved)
+      await activate(saved, true)
+    }
+  }
   async function restore() {
     if (locked || !host.vault) return
     busy = true
@@ -154,8 +167,7 @@ export function createSetup({
       saved = host.vault.read()
       if (saved) {
         if (!guid.test(saved.tenant) || !guid.test(saved.client)) fail('Ogiltig sparad profil.')
-        await verifyBot(saved)
-        await activate(saved, true)
+        await restoreSaved()
       }
     } catch (e) {
       report('error', describe(e, 'Det gick inte att läsa den sparade anslutningen. Anslut på nytt.'))
@@ -181,6 +193,10 @@ export function createSetup({
       }
     }
     if (locked) fail('Den här installationen styrs av serverns miljö eller kör övningsläget.')
+    if (action === 'quick-cancel' && host.microsoft) {
+      quick.cancel()
+      return status()
+    }
     if (busy) fail('En ändring pågår redan.')
     busy = true
     try {
@@ -191,13 +207,29 @@ export function createSetup({
         allowed.length = 0
         background.length = 0
         await old?.link.stop()
+        await quick.reset()
         host.vault?.clear()
         saved = null
         event = null
         return { ...status(), busy: false }
       }
       if (running) fail('Koppla från den aktiva boten först.')
+      if (action.startsWith('quick-')) {
+        if (!host.microsoft || saved) fail('Använd skrivbordsappen utan en annan sparad anslutning.')
+        const operation = {
+          'quick-login': quick.login,
+          'quick-create': quick.create,
+          'quick-discover': quick.discover,
+          'quick-bind': quick.bind,
+        }[action]
+        if (!operation) fail('Ogiltigt val.')
+        pending = null
+        await operation(input)
+        return { ...status(), busy: false }
+      }
+      if (quick.status()?.app) fail('Slutför eller glöm den pågående installationen.')
       if (action === 'verify') {
+        await quick.reset()
         const client = required(input.client).toLowerCase(),
           tenant = required(input.tenant).toLowerCase()
         const credentials = { client, tenant, secret: required(input.secret) }
@@ -210,8 +242,7 @@ export function createSetup({
         return { key }
       }
       if (action === 'retry' && saved) {
-        await verifyBot(saved)
-        await activate(saved, true)
+        await restoreSaved()
         return { ...status(), busy: false }
       }
       if (!pending || pending.key !== input.key || Date.now() > pending.until)

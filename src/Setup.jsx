@@ -18,6 +18,7 @@ import { Teams } from './icons'
 import { audience, agentIssue, channelId } from '../shared/teams.js'
 import { providers, providerName } from '../shared/agents.js'
 import './setup.css'
+import { Register, quickSteps, registrationStep } from './Register'
 
 const steps = [
   'Microsoft',
@@ -130,7 +131,11 @@ export default function Setup({ connections, agents, close, refresh, start }) {
   const [state, update] = useState(connections.setup || { locked: true })
   const { active, event, desktop, saved } = state
   const locked = state.locked
-  const [index, go] = useState(start ?? (active || saved || locked || state.busy ? 3 : 0))
+  const [index, go] = useState(start ?? (active || saved || locked ? 3 : 0))
+  const [manual, setManual] = useState(false)
+  const quick = state.quick && !locked && !active && !saved && !manual
+  const autoStep = quick ? registrationStep(state.quick) : 0
+  const autoForm = quick && index < 4
   const [furthest, reach] = useState(0)
   const [busy, wait] = useState('')
   const [error, warn] = useState('')
@@ -141,7 +146,7 @@ export default function Setup({ connections, agents, close, refresh, start }) {
   const [stored, ack] = useState(false)
   const section = useRef(null)
   const agent = agents.find((a) => a.id === (active?.agent || d.agent))
-  const first = active || saved || locked ? 3 : furthest
+  const first = quick ? autoStep : active || saved || locked ? 3 : furthest
   const back = index > 3 ? first : index - 1
   const waiting = busy || state.busy
   const goto = (i) => {
@@ -308,13 +313,15 @@ export default function Setup({ connections, agents, close, refresh, start }) {
       </header>
       <div className="setupBody">
         <aside aria-label="Installation">
-          {steps.map((title, i) => {
+          {steps.map((original, i) => {
+            const title = quick && i < 4 ? quickSteps[i] : original
             const Icon = icons[i - 4]
-            const disabled = i < 4 && (active || saved || locked ? i !== 3 : i > furthest)
+            const disabled =
+              i < 4 && (quick ? i !== autoStep : active || saved || locked ? i !== 3 : i > furthest)
             return (
               <button
                 key={title}
-                aria-current={index === i ? 'step' : undefined}
+                aria-current={(autoForm ? autoStep : index) === i ? 'step' : undefined}
                 disabled={disabled || !!waiting}
                 onClick={() => goto(i)}
               >
@@ -328,420 +335,457 @@ export default function Setup({ connections, agents, close, refresh, start }) {
             )
           })}
         </aside>
-        <form onSubmit={submit}>
-          <section ref={section}>
-            {index === 0 && (
-              <>
-                <h3>Verifiera din bot</h3>
-                <p>
-                  Använd en app för en enda organisation i Microsoft Entra.
-                  <br />
-                  <Link href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/CreateApplicationBlade/quickStartType~/null">
-                    Skapa appregistrering
-                  </Link>
-                </p>
-                <details>
-                  <summary>Var hittar jag uppgifterna?</summary>
+        {autoForm ? (
+          <Register
+            state={state}
+            call={call}
+            update={update}
+            agents={agents}
+            manual={() => {
+              setManual(true)
+              goto(0)
+            }}
+            complete={() => goto(3)}
+            setBusy={wait}
+            busy={busy}
+            refresh={refresh}
+          />
+        ) : (
+          <form onSubmit={submit}>
+            <section ref={section}>
+              {index === 0 && (
+                <>
+                  <h3>Verifiera din bot</h3>
+                  {state.quick && (
+                    <button
+                      type="button"
+                      className="textBtn"
+                      onClick={() => {
+                        setManual(false)
+                        set(initial)
+                        reach(0)
+                      }}
+                    >
+                      Skapa en ny bot automatiskt
+                    </button>
+                  )}
                   <p>
-                    Kalla appen Relay. I Översikt finns Program-ID och Katalog-ID. Välj Certifikat och
-                    hemligheter → Ny klienthemlighet och kopiera värdet direkt. Du kan behöva hjälp av
-                    din administratör.
+                    Använd en app för en enda organisation i Microsoft Entra.
+                    <br />
+                    <Link href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/CreateApplicationBlade/quickStartType~/null">
+                      Skapa appregistrering
+                    </Link>
                   </p>
-                </details>
-                {field('client', 'Klient-ID', { maxLength: 36 })}
-                {field('secret', 'Klienthemlighet', {
-                  secret: true,
-                  required: !d.key,
-                  placeholder: d.key ? 'Verifierad · lämna tom för att behålla' : '',
-                  maxLength: 1024,
-                })}
-                {field('tenant', 'Organisations-ID', { maxLength: 36 })}
-                <small>
-                  Relay testar appens inloggning hos Microsoft. Hemligheten hålls i minnet tills du
-                  väljer att spara den.
-                </small>
-              </>
-            )}
-            {index === 1 && (
-              <>
-                <h3>Vem ska få svar?</h3>
-                <p>
-                  Välj Kopiera länk till kanal i Teams. Börja gärna med en testkanal och ditt eget
-                  konto.
-                </p>
-                {field('channel', 'Kanallänk eller kanal-ID', {
-                  placeholder: 'https://teams.microsoft.com/l/channel/…',
-                })}
-                {channelId(d.channel) && (
-                  <small className="setupOk">Kanal-ID · {channelId(d.channel)}</small>
-                )}
-                {field('users', 'Tillåtna användare', {
-                  placeholder: 'Objekt-ID från Entra, separerade med komma',
-                })}
-                <Link href="https://entra.microsoft.com/#view/Microsoft_AAD_UsersAndTenants/UserManagementMenuBlade/~/AllUsers">
-                  Hitta mitt objekt-ID
-                </Link>
-                <label>
-                  Agent som svarar
-                  <select
-                    value={d.agent}
-                    onChange={(e) => {
-                      set({ ...d, agent: e.target.value, ai: false })
-                      reach(1)
-                      warn('')
-                    }}
-                  >
-                    {agents
-                      .filter((a) => a.teams)
-                      .map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} · {providerName(a.provider)}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                {agent?.provider !== 'rules' && (
-                  <>
-                    <Choice
-                      checked={d.ai}
-                      onChange={(ai) => {
-                        set({ ...d, ai })
+                  <details>
+                    <summary>Var hittar jag uppgifterna?</summary>
+                    <p>
+                      Kalla appen Relay. I Översikt finns Program-ID och Katalog-ID. Välj Certifikat
+                      och hemligheter → Ny klienthemlighet och kopiera värdet direkt. Du kan behöva
+                      hjälp av din administratör.
+                    </p>
+                  </details>
+                  {field('client', 'Klient-ID', { maxLength: 36 })}
+                  {field('secret', 'Klienthemlighet', {
+                    secret: true,
+                    required: !d.key,
+                    placeholder: d.key ? 'Verifierad · lämna tom för att behålla' : '',
+                    maxLength: 1024,
+                  })}
+                  {field('tenant', 'Organisations-ID', { maxLength: 36 })}
+                  <small>
+                    Relay testar appens inloggning hos Microsoft. Hemligheten hålls i minnet tills du
+                    väljer att spara den.
+                  </small>
+                </>
+              )}
+              {index === 1 && (
+                <>
+                  <h3>Vem ska få svar?</h3>
+                  <p>
+                    Välj Kopiera länk till kanal i Teams. Börja gärna med en testkanal och ditt eget
+                    konto.
+                  </p>
+                  {field('channel', 'Kanallänk eller kanal-ID', {
+                    placeholder: 'https://teams.microsoft.com/l/channel/…',
+                  })}
+                  {channelId(d.channel) && (
+                    <small className="setupOk">Kanal-ID · {channelId(d.channel)}</small>
+                  )}
+                  {field('users', 'Tillåtna användare', {
+                    placeholder: 'Objekt-ID från Entra, separerade med komma',
+                  })}
+                  <Link href="https://entra.microsoft.com/#view/Microsoft_AAD_UsersAndTenants/UserManagementMenuBlade/~/AllUsers">
+                    Hitta mitt objekt-ID
+                  </Link>
+                  <label>
+                    Agent som svarar
+                    <select
+                      value={d.agent}
+                      onChange={(e) => {
+                        set({ ...d, agent: e.target.value, ai: false })
+                        reach(1)
+                        warn('')
+                      }}
+                    >
+                      {agents
+                        .filter((a) => a.teams)
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} · {providerName(a.provider)}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  {agent?.provider !== 'rules' && (
+                    <>
+                      <Choice
+                        checked={d.ai}
+                        onChange={(ai) => {
+                          set({ ...d, ai })
+                          reach(1)
+                        }}
+                      >
+                        Tillåt att agenten skickar frågor och verktygsresultat till{' '}
+                        {providerName(agent?.provider)} i bakgrunden.
+                      </Choice>
+                      <small>
+                        Använd bara godkända data och ditt eget abonnemang. Du kan kontrollera
+                        inloggningen under AI-leverantörer.
+                      </small>
+                    </>
+                  )}
+                  <label>
+                    Anslutning
+                    <select
+                      value={d.transport}
+                      onChange={(e) => {
+                        set({ ...d, transport: e.target.value })
                         reach(1)
                       }}
                     >
-                      Tillåt att agenten skickar frågor och verktygsresultat till{' '}
-                      {providerName(agent?.provider)} i bakgrunden.
-                    </Choice>
-                    <small>
-                      Använd bara godkända data och ditt eget abonnemang. Du kan kontrollera
-                      inloggningen under AI-leverantörer.
-                    </small>
-                  </>
-                )}
-                <label>
-                  Anslutning
-                  <select
-                    value={d.transport}
-                    onChange={(e) => {
-                      set({ ...d, transport: e.target.value })
-                      reach(1)
-                    }}
-                  >
-                    <option value="socket">WebSocket · lokalt test</option>
-                    <option value="https">HTTPS · egen adress</option>
-                  </select>
-                </label>
-                <small>
-                  {d.transport === 'socket'
-                    ? 'Experimentellt för nya botar med stöd för Socket Mode. Ingen publik port behövs.'
-                    : 'Din organisation behöver dirigera HTTPS POST /api/messages till botport 3978. Exponera aldrig administrationsporten.'}
-                </small>
-              </>
-            )}
-            {index === 2 && (
-              <>
-                <h3>Skapa Teams-appen</h3>
-                <p>
-                  Skapa en bot för en enda organisation med samma klient-ID och aktivera kanalen
-                  Microsoft Teams.{' '}
-                  {d.transport === 'socket'
-                    ? 'Använd en ny bot med stöd för Socket Mode.'
-                    : 'Ange din publika HTTPS-adress följd av /api/messages som Messaging endpoint.'}
-                </p>
-                <div className="setupLinks">
-                  <Link href="https://dev.teams.microsoft.com/tools/bot-management">
-                    Hantera botar
-                  </Link>
-                  <Link href="https://portal.azure.com/#create/Microsoft.AzureBot">Azure Bot</Link>
-                </div>
-                <p>Ange uppgifter som får visas i Teams. Klienthemligheten följer aldrig med.</p>
-                {field('developer', 'Utvecklare eller organisation', { maxLength: 32 })}
-                {field('web', 'Webbplats', { type: 'url', placeholder: 'https://…' })}
-                <div className="setupPair">
-                  {field('privacy', 'Integritetspolicy', { type: 'url', placeholder: 'https://…' })}
-                  {field('terms', 'Användarvillkor', { type: 'url', placeholder: 'https://…' })}
-                </div>
-                <button type="button" className="textBtn" onClick={() => next(3)}>
-                  Jag har redan ett Teams-paket <ArrowRight size={15} />
-                </button>
-              </>
-            )}
-            {index === 3 && (
-              <>
-                {locked && !connections.teams ? (
-                  <>
-                    <h3>Starta den lokala appen</h3>
-                    <p>
-                      {connections.setup && !connections.practice
-                        ? 'Den här servern styrs av miljövariabler. Använd en separat lokal installation för guiden.'
-                        : 'Webbdemon och övningsläget använder simulerade Teams-meddelanden. Hämta skrivbordsappen från den senaste gröna körningen och öppna Teams-bot där.'}
-                    </p>
-                    <Link href={links}>Hämta Relay på GitHub</Link>
-                  </>
-                ) : (
-                  <>
-                    <h3>
-                      {active || locked
-                        ? 'Botens status'
-                        : saved
-                          ? 'Sparad anslutning'
-                          : 'Starta och prova'}
-                    </h3>
-                    {!active && !locked && !saved && (
-                      <>
-                        <p>
-                          {done
-                            ? 'Öppna Teams och välj Appar → Hantera dina appar → Ladda upp en app. Välj Relay-Teams.zip och lägg till den i teamet.'
-                            : 'Lägg till din Teams-app i teamet innan du testar.'}
-                        </p>
-                        <Link href="https://teams.microsoft.com/">Öppna Teams</Link>
+                      <option value="socket">WebSocket · lokalt test</option>
+                      <option value="https">HTTPS · egen adress</option>
+                    </select>
+                  </label>
+                  <small>
+                    {d.transport === 'socket'
+                      ? 'Experimentellt för nya botar med stöd för Socket Mode. Ingen publik port behövs.'
+                      : 'Din organisation behöver dirigera HTTPS POST /api/messages till botport 3978. Exponera aldrig administrationsporten.'}
+                  </small>
+                </>
+              )}
+              {index === 2 && (
+                <>
+                  <h3>Skapa Teams-appen</h3>
+                  <p>
+                    Skapa en bot för en enda organisation med samma klient-ID och aktivera kanalen
+                    Microsoft Teams.{' '}
+                    {d.transport === 'socket'
+                      ? 'Använd en ny bot med stöd för Socket Mode.'
+                      : 'Ange din publika HTTPS-adress följd av /api/messages som Messaging endpoint.'}
+                  </p>
+                  <div className="setupLinks">
+                    <Link href="https://dev.teams.microsoft.com/tools/bot-management">
+                      Hantera botar
+                    </Link>
+                    <Link href="https://portal.azure.com/#create/Microsoft.AzureBot">Azure Bot</Link>
+                  </div>
+                  <p>Ange uppgifter som får visas i Teams. Klienthemligheten följer aldrig med.</p>
+                  {field('developer', 'Utvecklare eller organisation', { maxLength: 32 })}
+                  {field('web', 'Webbplats', { type: 'url', placeholder: 'https://…' })}
+                  <div className="setupPair">
+                    {field('privacy', 'Integritetspolicy', { type: 'url', placeholder: 'https://…' })}
+                    {field('terms', 'Användarvillkor', { type: 'url', placeholder: 'https://…' })}
+                  </div>
+                  <button type="button" className="textBtn" onClick={() => next(3)}>
+                    Jag har redan ett Teams-paket <ArrowRight size={15} />
+                  </button>
+                </>
+              )}
+              {index === 3 && (
+                <>
+                  {locked && !connections.teams ? (
+                    <>
+                      <h3>Starta den lokala appen</h3>
+                      <p>
+                        {connections.setup && !connections.practice
+                          ? 'Den här servern styrs av miljövariabler. Använd en separat lokal installation för guiden.'
+                          : 'Webbdemon och övningsläget använder simulerade Teams-meddelanden. Hämta skrivbordsappen från den senaste gröna körningen och öppna Teams-bot där.'}
+                      </p>
+                      <Link href={links}>Hämta Relay på GitHub</Link>
+                    </>
+                  ) : (
+                    <>
+                      <h3>
+                        {active || locked
+                          ? 'Botens status'
+                          : saved
+                            ? 'Sparad anslutning'
+                            : 'Starta och prova'}
+                      </h3>
+                      {!active && !locked && !saved && (
+                        <>
+                          <p>
+                            {done
+                              ? 'Öppna Teams och välj Appar → Hantera dina appar → Ladda upp en app. Välj Relay-Teams.zip och lägg till den i teamet.'
+                              : 'Lägg till din Teams-app i teamet innan du testar.'}
+                          </p>
+                          <Link href="https://teams.microsoft.com/">Öppna Teams</Link>
+                          <div className="setupSummary">
+                            <strong>
+                              {agent?.name} · {d.transport === 'socket' ? 'WebSocket' : 'HTTPS'}
+                            </strong>
+                            <small>{d.channel}</small>
+                            <small>Alla som kan läsa kanalen ser svaren.</small>
+                          </div>
+                          {state.secure ? (
+                            <Choice
+                              checked={d.remember}
+                              onChange={(remember) => set({ ...d, remember })}
+                            >
+                              Kom ihåg boten med datorns nyckelskydd och återanslut när Relay startar.
+                            </Choice>
+                          ) : (
+                            <small>
+                              Utan datorns nyckelskydd gäller anslutningen tills Relay avslutas.
+                            </small>
+                          )}
+                        </>
+                      )}
+                      {active && (
                         <div className="setupSummary">
                           <strong>
-                            {agent?.name} · {d.transport === 'socket' ? 'WebSocket' : 'HTTPS'}
+                            <Radio size={18} />
+                            {statusText[active.status] || 'Kontrollerar anslutning'}
                           </strong>
-                          <small>{d.channel}</small>
-                          <small>Alla som kan läsa kanalen ser svaren.</small>
-                        </div>
-                        {state.secure ? (
-                          <Choice
-                            checked={d.remember}
-                            onChange={(remember) => set({ ...d, remember })}
-                          >
-                            Kom ihåg boten med datorns nyckelskydd och återanslut när Relay startar.
-                          </Choice>
-                        ) : (
                           <small>
-                            Utan datorns nyckelskydd gäller anslutningen tills Relay avslutas.
+                            {agent?.name} ·{' '}
+                            {saved ? 'Återansluter vid start' : 'Endast denna session'}
                           </small>
-                        )}
-                      </>
-                    )}
-                    {active && (
-                      <div className="setupSummary">
-                        <strong>
-                          <Radio size={18} />
-                          {statusText[active.status] || 'Kontrollerar anslutning'}
-                        </strong>
-                        <small>
-                          {agent?.name} · {saved ? 'Återansluter vid start' : 'Endast denna session'}
-                        </small>
-                        {active.issue && <small className="setupError">{active.issue}</small>}
-                      </div>
-                    )}
-                    {(active || locked || saved) && (
-                      <>
-                        <h4>Senaste händelse</h4>
-                        <p
-                          role="status"
-                          className={
-                            event?.kind === 'sent'
-                              ? 'setupOk'
-                              : event?.kind === 'error'
-                                ? 'setupError'
-                                : ''
+                          {active.issue && <small className="setupError">{active.issue}</small>}
+                        </div>
+                      )}
+                      {(active || locked || saved) && (
+                        <>
+                          <h4>Senaste händelse</h4>
+                          <p
+                            role="status"
+                            className={
+                              event?.kind === 'sent'
+                                ? 'setupOk'
+                                : event?.kind === 'error'
+                                  ? 'setupError'
+                                  : ''
+                            }
+                          >
+                            {event
+                              ? new Date(event.time).toLocaleTimeString('sv-SE') +
+                                ' · ' +
+                                event.message
+                              : 'Inget meddelande än. Ett första svar bekräftar hela kopplingen.'}
+                          </p>
+                        </>
+                      )}
+                      {!saved || active ? (
+                        <>
+                          <h4>Prova i kanalen</h4>
+                          <p>
+                            Välj Relay i omnämnandemenyn och skriv{' '}
+                            <b>@Relay {agent?.keyword || 'Hej!'}</b> i den valda kanalen. Du kan följa
+                            svaret här.
+                          </p>
+                        </>
+                      ) : (
+                        <button
+                          className="primary"
+                          type="button"
+                          disabled={!!waiting}
+                          onClick={() =>
+                            run('Ansluter…', async () => {
+                              update(await call('retry'))
+                              await refresh()
+                            })
                           }
                         >
-                          {event
-                            ? new Date(event.time).toLocaleTimeString('sv-SE') + ' · ' + event.message
-                            : 'Inget meddelande än. Ett första svar bekräftar hela kopplingen.'}
-                        </p>
-                      </>
-                    )}
-                    {!saved || active ? (
-                      <>
-                        <h4>Prova i kanalen</h4>
+                          Försök igen
+                        </button>
+                      )}
+                      <details>
+                        <summary>Inget svar?</summary>
                         <p>
-                          Välj Relay i omnämnandemenyn och skriv{' '}
-                          <b>@Relay {agent?.keyword || 'Hej!'}</b> i den valda kanalen. Du kan följa
-                          svaret här.
+                          Kontrollera att appen är installerad i rätt team och att du använder en
+                          kanal. Privatchattar stöds inte. Kontrollera även användarens objekt-ID,
+                          botens registrering, anslutning och agentens nyckelord. Fler detaljer finns
+                          i Körningar.
                         </p>
-                      </>
-                    ) : (
-                      <button
-                        className="primary"
-                        type="button"
-                        disabled={!!waiting}
-                        onClick={() =>
-                          run('Ansluter…', async () => {
-                            update(await call('retry'))
-                            await refresh()
-                          })
-                        }
-                      >
-                        Försök igen
-                      </button>
-                    )}
-                    <details>
-                      <summary>Inget svar?</summary>
-                      <p>
-                        Kontrollera att appen är installerad i rätt team och att du använder en kanal.
-                        Privatchattar stöds inte. Kontrollera även användarens objekt-ID, botens
-                        registrering, anslutning och agentens nyckelord. Fler detaljer finns i
-                        Körningar.
-                      </p>
-                    </details>
-                    {(active || saved) && (
-                      <button
-                        type="button"
-                        disabled={!!waiting}
-                        className="textBtn disconnect"
-                        onClick={() =>
-                          run('Kopplar från…', async () => {
-                            if (
-                              !confirm(
-                                'Stoppa boten och ta bort eventuell sparad anslutning från datorn?',
-                              )
-                            )
-                              return
-                            update(await call('stop'))
-                            set(initial)
-                            mark(false)
-                            reach(0)
-                            goto(0)
-                            await refresh()
-                          })
-                        }
-                      >
-                        Koppla från och glöm boten
-                      </button>
-                    )}
-                  </>
-                )}
-              </>
-            )}
-            {index === 4 && (
-              <>
-                <h3>AI-leverantörer</h3>
-                <p>
-                  Regelsvar fungerar direkt. För AI väljer du svarsmotor under AI och verktyg på din
-                  agent. Logga in med leverantörens installerade klient.
-                </p>
-                {providers.slice(1).map((p) => {
-                  const info = connections.providers?.find((s) => s.id === p.id)
-                  return (
-                    <div className="accountRow" key={p.id}>
-                      <strong>{p.name}</strong>
-                      <div>
-                        {info?.installed && p.command ? (
-                          <button type="button" disabled={!!waiting} onClick={() => pick(p.id, true)}>
-                            Logga in
-                          </button>
-                        ) : (
-                          <Link href={install[p.id]}>Hämta</Link>
-                        )}
+                      </details>
+                      {(active || saved) && (
                         <button
                           type="button"
-                          disabled={!!waiting || !connections.setup || connections.practice}
-                          onClick={() => pick(p.id, false)}
+                          disabled={!!waiting}
+                          className="textBtn disconnect"
+                          onClick={() =>
+                            run('Kopplar från…', async () => {
+                              if (
+                                !confirm(
+                                  'Stoppa boten och ta bort eventuell sparad anslutning från datorn?',
+                                )
+                              )
+                                return
+                              update(await call('stop'))
+                              set(initial)
+                              mark(false)
+                              reach(0)
+                              goto(0)
+                              await refresh()
+                            })
+                          }
                         >
-                          Kontrollera
+                          Koppla från och glöm boten
                         </button>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+              {index === 4 && (
+                <>
+                  <h3>AI-leverantörer</h3>
+                  <p>
+                    Regelsvar fungerar direkt. För AI väljer du svarsmotor under AI och verktyg på din
+                    agent. Logga in med leverantörens installerade klient.
+                  </p>
+                  {providers.slice(1).map((p) => {
+                    const info = connections.providers?.find((s) => s.id === p.id)
+                    return (
+                      <div className="accountRow" key={p.id}>
+                        <strong>{p.name}</strong>
+                        <div>
+                          {info?.installed && p.command ? (
+                            <button
+                              type="button"
+                              disabled={!!waiting}
+                              onClick={() => pick(p.id, true)}
+                            >
+                              Logga in
+                            </button>
+                          ) : (
+                            <Link href={install[p.id]}>Hämta</Link>
+                          )}
+                          <button
+                            type="button"
+                            disabled={!!waiting || !connections.setup || connections.practice}
+                            onClick={() => pick(p.id, false)}
+                          >
+                            Kontrollera
+                          </button>
+                        </div>
+                        <small className={accounts[p.id]?.ok ? 'setupOk' : ''}>
+                          {accounts[p.id]?.message ||
+                            (info?.installed ? 'Hittad på datorn' : 'Kräver lokal installation')}
+                        </small>
                       </div>
-                      <small className={accounts[p.id]?.ok ? 'setupOk' : ''}>
-                        {accounts[p.id]?.message ||
-                          (info?.installed ? 'Hittad på datorn' : 'Kräver lokal installation')}
-                      </small>
-                    </div>
-                  )
-                })}
-                <small>
-                  En bekräftad inloggning säger inget om återstående kvot. Använd Testkör för att
-                  prova ett modellsvar.
-                </small>
-              </>
-            )}
-            {index === 5 && (
-              <>
-                <h3>Bakgrundsdrift</h3>
-                {desktop ? (
-                  <>
-                    <p>
-                      Relay kan fortsätta lyssna när du stänger fönstret. Öppna igen via ikonen i
-                      menyraden eller meddelandefältet. Välj Avsluta Relay där för att stoppa allt.
-                    </p>
-                    <Choice
-                      checked={bg}
-                      onChange={(v) => {
-                        change(v)
-                        ack(false)
-                      }}
-                    >
-                      Fortsätt köra när fönstret stängs
-                    </Choice>
-                    {desktop.canLaunch && (
+                    )
+                  })}
+                  <small>
+                    En bekräftad inloggning säger inget om återstående kvot. Använd Testkör för att
+                    prova ett modellsvar.
+                  </small>
+                </>
+              )}
+              {index === 5 && (
+                <>
+                  <h3>Bakgrundsdrift</h3>
+                  {desktop ? (
+                    <>
+                      <p>
+                        Relay kan fortsätta lyssna när du stänger fönstret. Öppna igen via ikonen i
+                        menyraden eller meddelandefältet. Välj Avsluta Relay där för att stoppa allt.
+                      </p>
                       <Choice
-                        disabled={!bg}
-                        checked={bg && auto}
+                        checked={bg}
                         onChange={(v) => {
-                          launch(v)
+                          change(v)
                           ack(false)
                         }}
                       >
-                        Starta Relay när jag loggar in
+                        Fortsätt köra när fönstret stängs
                       </Choice>
-                    )}
-                    <p>
-                      Datorn behöver vara vaken. För automatisk återanslutning behöver du komma ihåg
-                      boten i steg 4.
-                    </p>
-                    {stored && (
-                      <div className="setupOk" role="status">
-                        Inställningarna är sparade.
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <p>
-                      Den lokala servern fortsätter när du stänger fliken. För att styra
-                      bakgrundsdrift från Relay behöver du skrivbordsappen.
-                    </p>
-                    <Link href={links}>Hämta Relay på GitHub</Link>
-                  </>
-                )}
-              </>
-            )}
-          </section>
-          {(waiting || error) && (
-            <div className="setupFeedback" role={error ? 'alert' : 'status'}>
-              {error || (
-                <>
-                  <LoaderCircle size={16} />
-                  {busy || 'Ansluter…'}
+                      {desktop.canLaunch && (
+                        <Choice
+                          disabled={!bg}
+                          checked={bg && auto}
+                          onChange={(v) => {
+                            launch(v)
+                            ack(false)
+                          }}
+                        >
+                          Starta Relay när jag loggar in
+                        </Choice>
+                      )}
+                      <p>
+                        Datorn behöver vara vaken. För automatisk återanslutning behöver du komma ihåg
+                        boten i steg 4.
+                      </p>
+                      {stored && (
+                        <div className="setupOk" role="status">
+                          Inställningarna är sparade.
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        Den lokala servern fortsätter när du stänger fliken. För att styra
+                        bakgrundsdrift från Relay behöver du skrivbordsappen.
+                      </p>
+                      <Link href={links}>Hämta Relay på GitHub</Link>
+                    </>
+                  )}
                 </>
               )}
-            </div>
-          )}
-          <footer>
-            {index === 0 ? (
-              <small>Steg 1 av 4</small>
-            ) : (
-              <button
-                type="button"
-                disabled={!!waiting}
-                onClick={() =>
-                  index === 3 && (active || saved || locked) ? closeSetup() : goto(back)
-                }
-              >
-                <ChevronLeft size={17} />
-                {index === 3 && (active || saved || locked) ? 'Stäng' : 'Tillbaka'}
-              </button>
+            </section>
+            {(waiting || error) && (
+              <div className="setupFeedback" role={error ? 'alert' : 'status'}>
+                {error || (
+                  <>
+                    <LoaderCircle size={16} />
+                    {busy || 'Ansluter…'}
+                  </>
+                )}
+              </div>
             )}
-            {showSubmit ? (
-              <button disabled={!!waiting} className="primary" type="submit">
-                {index === 2 && <Download size={17} />}
-                {index === 0 && d.key ? 'Fortsätt' : action}
-                {index < 2 && <ArrowRight size={17} />}
-              </button>
-            ) : index === 3 && active ? (
-              <button type="button" className="primary" onClick={() => goto(5)}>
-                Bakgrundsdrift
-              </button>
-            ) : (
-              index === 4 && <ShieldCheck size={20} />
-            )}
-          </footer>
-        </form>
+            <footer>
+              {index === 0 ? (
+                <small>Steg 1 av 4</small>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!!waiting}
+                  onClick={() =>
+                    index === 3 && (active || saved || locked) ? closeSetup() : goto(back)
+                  }
+                >
+                  <ChevronLeft size={17} />
+                  {index === 3 && (active || saved || locked) ? 'Stäng' : 'Tillbaka'}
+                </button>
+              )}
+              {showSubmit ? (
+                <button disabled={!!waiting} className="primary" type="submit">
+                  {index === 2 && <Download size={17} />}
+                  {index === 0 && d.key ? 'Fortsätt' : action}
+                  {index < 2 && <ArrowRight size={17} />}
+                </button>
+              ) : index === 3 && active ? (
+                <button type="button" className="primary" onClick={() => goto(5)}>
+                  Bakgrundsdrift
+                </button>
+              ) : (
+                index === 4 && <ShieldCheck size={20} />
+              )}
+            </footer>
+          </form>
+        )}
       </div>
     </dialog>
   )

@@ -73,7 +73,8 @@ function setup(t, options = {}) {
     state = { stops: 0 }
   const host = {
     verify: async () => {},
-    connect: async (env, fn, report) => {
+    connect: async (env, fn, report, discover) => {
+      state.discover = discover
       state.env = env
       state.handle = fn
       state.report = report
@@ -228,4 +229,148 @@ test('real Microsoft SDK starts an authenticated HTTP listener and cleans it up'
     await link.stop()
   }
   assert.equal(link.status(), 'stopped')
+})
+
+const me = { user, tenant, username: 'test@example.invalid' }
+const bot = { ...credentials, app: randomUUID(), socket: true }
+test('desktop creates once after explicit consent, discovers only owner teams, then limits the reply to the selected channel', async (t) => {
+  let creates = 0,
+    closes = 0
+  const { actions, status, state, allowed } = setup(t, {
+    microsoft: () => ({
+      login: async () => me,
+      create: async () => {
+        creates++
+        return bot
+      },
+      close: () => {
+        closes++
+      },
+    }),
+  })
+  const { attempt } = (await actions('quick-login')).quick.account
+  await assert.rejects(actions('quick-create', { attempt, consent: false }), /bekräfta/)
+  await assert.rejects(actions('quick-create', { attempt: randomUUID(), consent: true }), /bekräfta/)
+  await assert.rejects(
+    actions('quick-create', { attempt, consent: true, remember: true }),
+    /Nyckelskydd/,
+  )
+  assert.equal(creates, 0)
+  const created = await actions('quick-create', { attempt, consent: true })
+  await assert.rejects(actions('quick-create', { attempt, consent: true }), /bekräfta/)
+  assert.equal(creates, 1)
+  assert.equal(closes, 1)
+  assert.equal(created.quick.app.id, bot.app)
+  assert.equal(created.quick.account, null)
+  assert.ok(!JSON.stringify(created).includes(bot.secret))
+  assert.equal(state.handle, null)
+  assert.deepEqual(allowed, [])
+  const team = '19:myteam@thread.tacv2'
+  const activity = {
+    channelId: 'msteams',
+    type: 'installationUpdate',
+    from: { aadObjectId: user },
+    channelData: { tenant: { id: tenant }, team: { id: team } },
+  }
+  let reads = 0
+  const api = {
+    teams: {
+      getById: async (id) => {
+        reads++
+        assert.equal(id, team)
+        return { name: 'Utveckling' }
+      },
+      getConversations: async () => [
+        { id: channel, name: 'Test' },
+        { type: 'private', id: '19:limited@thread.tacv2' },
+        { id: 'invalid' },
+      ],
+    },
+  }
+  for (const patch of [
+    { from: { aadObjectId: randomUUID() } },
+    { channelData: { tenant: { id: randomUUID() }, team: { id: team } } },
+    { type: 'message', entities: [] },
+  ]) {
+    await state.discover({ api, activity: { ...activity, ...patch } })
+  }
+  assert.equal(reads, 0)
+  await state.discover({ api, activity })
+  assert.deepEqual(status().quick.teams[0].channels, [{ id: channel, name: 'Test' }])
+  await assert.rejects(
+    actions('quick-bind', { ...config, channel: '19:other@thread.tacv2', team }),
+    /Välj en kanal/,
+  )
+  assert.equal(state.stops, 0)
+  const active = await actions('quick-bind', { ...config, team, users: randomUUID() })
+  assert.equal(state.stops, 1)
+  assert.equal(active.active.status, 'ready')
+  assert.equal(state.env.TEAMS_CHANNEL_ID, channel)
+  assert.equal(state.env.TEAMS_USERS, user)
+  assert.deepEqual(allowed, ['support'])
+  assert.ok(!JSON.stringify(active).includes(bot.secret))
+  const replies = []
+  await state.handle({ id: 'owner-message', text: 'Hej' }, (s) => replies.push(s))
+  assert.match(replies[0], /Beskriv problemet/)
+  await actions('stop')
+  assert.equal(state.stops, 2)
+})
+test('unbound bot resumes after restart and network failure without creating a duplicate', async (t) => {
+  let record
+  const vault = {
+    write: (data) => {
+      record = data
+    },
+    read: () => record,
+    clear: () => {
+      record = null
+    },
+  }
+  const { actions } = setup(t, {
+    vault,
+    microsoft: () => ({ login: () => me, create: () => bot, close() {} }),
+    connect: () => {
+      throw Error(bot.secret)
+    },
+  })
+  const { attempt } = (await actions('quick-login')).quick.account
+  const created = await actions('quick-create', { attempt, consent: true, remember: true })
+  assert.match(created.quick.issue, /Anslut|anslut/)
+  assert.ok(!JSON.stringify(created).includes(bot.secret))
+  assert.equal(record.app, bot.app)
+  const restart = setup(t, { vault, microsoft: () => assert.fail('second login') })
+  await restart.restore()
+  assert.equal(restart.status().quick.ready, true)
+  await restart.actions('quick-bind', config)
+  assert.equal(record.channel, channel)
+  await restart.actions('stop')
+  assert.equal(record, null)
+})
+test('personal accounts, cancelled login and mismatched organization never activate a bot', async (t) => {
+  let login = () => ({ ...me, tenant: '9188040d-6c67-4c5b-b112-36a304b66dad' }),
+    cancel
+  const { actions, status } = setup(t, {
+    microsoft: () => ({
+      login,
+      create: () => ({ ...bot, tenant: randomUUID() }),
+      close() {
+        cancel?.(Error('abort'))
+      },
+    }),
+  })
+  await assert.rejects(actions('quick-login'), /skolkonto/)
+  login = () =>
+    new Promise((resolve, reject) => {
+      cancel = reject
+    })
+  const pending = actions('quick-login')
+  await new Promise((resolve) => setImmediate(resolve))
+  await actions('quick-cancel')
+  await pending
+  assert.equal(status().quick.account, null)
+  login = () => me
+  const { attempt } = (await actions('quick-login')).quick.account
+  await assert.rejects(actions('quick-create', { attempt, consent: true }), /Registreringen/)
+  assert.equal(status().quick.app, null)
+  assert.equal(status().active, null)
 })

@@ -12,6 +12,7 @@ import {
 import { randomBytes } from 'node:crypto'
 import { readFileSync, writeFileSync, renameSync, rmSync, existsSync } from 'node:fs'
 import { join, delimiter } from 'node:path'
+import { microsoftSession } from './teams-cli/session.js'
 import { host } from '../server/host.js'
 
 let win,
@@ -41,6 +42,17 @@ else {
     })
 }
 
+// The pinned CLI falls back to a plain file on WSL. Use the same detection
+// as its cache plugin, and expose only manual setup there.
+function supportsTemporaryLogin() {
+  if (process.platform !== 'linux') return true
+  try {
+    return !readFileSync('/proc/version', 'utf8').toLowerCase().includes('microsoft')
+  } catch {
+    return false
+  }
+}
+
 async function start() {
   const root = app.getAppPath()
   process.chdir(root)
@@ -65,6 +77,7 @@ async function start() {
     safeStorage.isEncryptionAvailable() &&
     (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text')
   const launch = { path: process.execPath, args: ['--relay-background'] }
+  if (supportsTemporaryLogin()) host.microsoft = microsoftSession
   host.token = randomBytes(32).toString('hex')
   host.settings = () => ({
     background: existsSync(bg),

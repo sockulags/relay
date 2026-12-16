@@ -15,6 +15,10 @@ for (const name of [
   'teams',
   'package-lock.json',
   'desktop/main.js',
+  'desktop/teams-cli/session.js',
+  'desktop/teams-cli/worker.js',
+  'desktop/teams-cli/package.json',
+  'desktop/teams-cli/package-lock.json',
 ])
   cpSync(name, join(stage, name), { recursive: true })
 const manifest = JSON.parse(readFileSync('package.json'))
@@ -26,6 +30,17 @@ execFileSync(
   [process.env.npm_execpath, 'ci', '--omit=dev', '--ignore-scripts', '--no-fund', '--no-audit'],
   { cwd: stage, stdio: 'inherit' },
 )
+// The Teams CLI supports an in-memory MSAL session when its optional native
+// persistence layer is absent. Exclude it and its OS-specific dependencies so
+// login for setup never persists Microsoft user credentials in the app.
+const tools = join(stage, 'desktop/teams-cli')
+execFileSync(
+  process.execPath,
+  [process.env.npm_execpath, 'ci', '--ignore-scripts', '--no-fund', '--no-audit'],
+  { cwd: tools, stdio: 'inherit' },
+)
+for (const module of ['@azure/msal-node-extensions', '@azure/msal-node-runtime', 'keytar'])
+  rmSync(join(tools, 'node_modules', module), { recursive: true, force: true })
 const paths = await packager({
   dir: stage,
   out: 'out/desktop',

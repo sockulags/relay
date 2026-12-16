@@ -1,6 +1,6 @@
 {
   "name": "relay-agentstudio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "private": true,
   "engines": {
@@ -16,7 +16,7 @@
     "teams": "node teams/package.js",
     "test:ollama": "node tests/ollama.js",
     "desktop": "node desktop/build.js",
-    "test:setup": "node tests/setup-browser.js",
+    "test:setup": "node tests/setup-browser.js && node tests/registration-browser.js",
     "test:desktop": "node tests/desktop.js"
   },
   "dependencies": {

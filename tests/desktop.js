@@ -1,5 +1,6 @@
 import { _electron as electron } from 'playwright-core'
 import { resolve, join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { tmpdir } from 'node:os'
@@ -8,6 +9,30 @@ const executablePath = join(
   folder,
   { linux: 'Relay', win32: 'Relay.exe', darwin: 'Relay.app/Contents/MacOS/Relay' }[process.platform],
 )
+// Exercise the packaged CLI (including platform-specific PTY binaries) without
+// opening a browser, logging in or creating any remote resources.
+execFileSync(
+  executablePath,
+  [
+    '--input-type=module',
+    '-e',
+    `
+import {microsoftSession} from './desktop/teams-cli/session.js'
+const s=await microsoftSession()
+try{if(!(await s.probe()).ready)throw Error('CLI unavailable')}finally{s.close()}
+`,
+  ],
+  {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+    cwd: join(
+      folder,
+      process.platform === 'darwin' ? 'Relay.app/Contents/Resources/app' : 'resources/app',
+    ),
+    timeout: 30000,
+    stdio: 'inherit',
+  },
+)
+console.log('PASS · bundled Teams CLI session')
 const profile = mkdtempSync(join(tmpdir(), 'relay-qa-'))
 const app = await electron.launch({
   executablePath,
@@ -36,6 +61,8 @@ try {
   const menu = page.getByRole('button', { name: 'Meny', exact: true })
   if (await menu.isVisible()) await menu.click()
   await click('Teams-bot')
+  await page.getByText('Anslut ditt arbetskonto').waitFor()
+  await click('Jag har redan en bot')
   await page.getByText('Verifiera din bot').waitFor()
   assert.equal((await fetch(page.url())).status, 403)
   await click('Bakgrundsdrift')
