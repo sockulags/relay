@@ -1,20 +1,33 @@
-import { connect } from 'node:net'
 import { readFileSync } from 'node:fs'
-import { createInterface } from 'node:readline'
-import { login, getAccount } from '@microsoft/teams.cli/dist/auth/index.js'
+import { openInBrowser } from '@microsoft/teams.cli/dist/utils/browser.js'
+import { getMsalClient, loginScopes, getAccount } from '@microsoft/teams.cli/dist/auth/index.js'
 import { createManifestZip } from '@microsoft/teams.cli/dist/apps/manifest.js'
 import { unzipSync, strFromU8 } from 'fflate'
 import { randomUUID } from 'node:crypto'
 import { createApp } from '@microsoft/teams.cli/dist/commands/app/create-action.js'
 
-// A short-lived Teams Developer CLI session. Use the vendor login and app
-// creation actions together. No user access token leaves the CLI or goes to Relay.
-const pipe = connect(Number(process.env.RELAY_PIPE_PORT), '127.0.0.1')
-pipe.write(process.env.RELAY_PIPE_KEY + '\n')
-delete process.env.RELAY_PIPE_KEY
-delete process.env.RELAY_PIPE_PORT
-pipe.on('close', () => process.exit(0))
-const send = (result) => pipe.write(JSON.stringify(result) + '\n')
+// The CLI's login command uses device codes without an interactive terminal.
+// Use its exported MSAL client and browser flow explicitly on every desktop.
+// The CLI's token cache stays in this process and is reused by createApp.
+process.on('disconnect', () => process.exit(0))
+const send = (result) => process.send(result)
+
+async function login() {
+  const client = await getMsalClient()
+  const result = await client.acquireTokenInteractive({
+    scopes: loginScopes,
+    responseMode: 'form_post',
+    prompt: 'select_account',
+    openBrowser: openInBrowser,
+    successTemplate:
+      '<!doctype html><html lang="sv"><meta charset="utf-8"><title>Relay</title><h1>Du är inloggad</h1><p>Stäng fliken och gå tillbaka till Relay för att godkänna registreringen.</p></html>',
+    errorTemplate:
+      '<!doctype html><html lang="sv"><meta charset="utf-8"><title>Relay</title><h1>Inloggningen avbröts</h1><p>Gå tillbaka till Relay och försök igen.</p></html>',
+  })
+  if (!result?.account) throw Error()
+  return result.account
+}
+
 const base = 'https://github.com/sockulags/relay'
 const definition = {
   name: 'Relay',
@@ -37,9 +50,8 @@ const definition = {
   outlineIconBuffer: readFileSync(new URL('../../teams/outline.png', import.meta.url)),
 }
 let signedIn
-for await (const action of createInterface({ input: pipe })) {
+process.on('message', async (action) => {
   try {
-    if (!process.stdin.isTTY) throw Error()
     if (action === 'probe') {
       const zip = unzipSync(
         createManifestZip({ ...definition, botName: definition.name, botId: randomUUID() }),
@@ -47,19 +59,20 @@ for await (const action of createInterface({ input: pipe })) {
       const manifest = JSON.parse(strFromU8(zip['manifest.json']))
       send({
         ready:
-          typeof login === 'function' &&
+          typeof (await getMsalClient()).acquireTokenInteractive === 'function' &&
+          typeof openInBrowser === 'function' &&
           typeof createApp === 'function' &&
           manifest.bots[0].scopes.join(',') === 'team' &&
           manifest.name.short === 'Relay' &&
           !!zip['color.png']?.length &&
           !!zip['outline.png']?.length,
       })
-      continue
+      return
     }
     if (action === 'login' && !signedIn) {
       signedIn = await login()
       send({ user: signedIn.localAccountId, tenant: signedIn.tenantId, username: signedIn.username })
-      continue
+      return
     }
     if (action !== 'create' || !signedIn) throw Error()
     const current = await getAccount()
@@ -81,4 +94,4 @@ for await (const action of createInterface({ input: pipe })) {
   } catch (error) {
     send({ error: error?.code === 'AUTH_TOKEN_FAILED' ? 'permission' : 'failed' })
   }
-}
+})

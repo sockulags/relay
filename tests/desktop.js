@@ -9,7 +9,7 @@ const executablePath = join(
   folder,
   { linux: 'Relay', win32: 'Relay.exe', darwin: 'Relay.app/Contents/MacOS/Relay' }[process.platform],
 )
-// Exercise the packaged CLI (including platform-specific PTY binaries) without
+// Exercise the packaged CLI, its browser login client and app manifest builder without
 // opening a browser, logging in or creating any remote resources.
 execFileSync(
   executablePath,
