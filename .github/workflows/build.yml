@@ -1,0 +1,43 @@
+name: Build Relay
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run sandbox
+      - run: npm run test:browser
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+      - uses: actions/upload-artifact@v6
+        with:
+          name: relay
+          if-no-files-found: error
+          path: |
+            dist/
+            sandbox/
+            server/
+            shared/
+            mcp/
+            teams/
+            package.json
+            package-lock.json
+            README.md
